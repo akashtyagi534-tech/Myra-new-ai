@@ -98,6 +98,7 @@ class MayraAiRepository(private val appContext: Context) {
         userName: String,
         conciseVoiceMode: Boolean,
         memories: List<MemoryItem>,
+        remoteSkillsAddendum: String = "",
     ): String {
         val languageDirective = when (language) {
             MayraLanguage.HINDI ->
@@ -159,7 +160,7 @@ class MayraAiRepository(private val appContext: Context) {
             $languageDirective
 
             Personality rule:
-            $personalityDirective$memoryBlock
+            $personalityDirective$memoryBlock$remoteSkillsAddendum
         """.trimIndent()
     }
 
@@ -175,6 +176,7 @@ class MayraAiRepository(private val appContext: Context) {
         userName: String,
         conciseVoiceMode: Boolean,
         memories: List<MemoryItem>,
+        remoteSkillsAddendum: String = "",
         onPartialReply: (String) -> Unit,
     ): String {
         val systemPrompt = buildSystemPromptText(
@@ -184,6 +186,7 @@ class MayraAiRepository(private val appContext: Context) {
             userName = userName,
             conciseVoiceMode = conciseVoiceMode,
             memories = memories,
+            remoteSkillsAddendum = remoteSkillsAddendum,
         )
 
         return when (aiMode) {

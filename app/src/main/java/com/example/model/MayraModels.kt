@@ -343,4 +343,5 @@ data class MayraUiState(
     val composerText: String = "",
     val lastFailedPrompt: String? = null,
     val lastCrashLog: String? = null,
+    val remoteStore: RemoteStoreUiState = RemoteStoreUiState(),
 )

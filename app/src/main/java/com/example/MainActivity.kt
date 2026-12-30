@@ -163,8 +163,15 @@ private fun MayraAppRoot(
                 )
 
                 MayraSheet.SKILLS -> SkillsSheet(
+                    uiState = uiState,
                     onDismiss = viewModel::dismissSheet,
                     onSkillSelected = { prompt -> viewModel.sendPrompt(prompt) },
+                    onSelectCatalogSource = viewModel::selectSkillCatalogSource,
+                    onRefreshCatalog = { viewModel.refreshSkillsCatalog() },
+                    onInstallSkill = viewModel::installRemoteSkill,
+                    onToggleSkill = viewModel::toggleRemoteSkill,
+                    onRemoveSkill = viewModel::removeRemoteSkill,
+                    onClearCache = viewModel::clearRemoteCache,
                 )
 
                 MayraSheet.PLUGINS -> PluginsSheet(
@@ -176,6 +183,11 @@ private fun MayraAppRoot(
                     onToggleConciseVoice = viewModel::updateConciseVoiceMode,
                     onToggleMemoryRecall = viewModel::updateMemoryRecallEnabled,
                     onOpenApiKey = { viewModel.openSheet(MayraSheet.PRO_API_KEY) },
+                    onRefreshMarket = viewModel::refreshMayaMarket,
+                    onInstallMarketPlugin = viewModel::installMarketPlugin,
+                    onToggleMarketPlugin = viewModel::toggleMarketPlugin,
+                    onRemoveMarketPlugin = viewModel::removeMarketPlugin,
+                    onUseMarketPluginPrompt = { prompt -> viewModel.sendPrompt(prompt) },
                 )
 
                 MayraSheet.MEMORY -> MemorySheet(

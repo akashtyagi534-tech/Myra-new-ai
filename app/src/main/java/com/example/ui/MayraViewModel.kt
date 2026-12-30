@@ -16,6 +16,10 @@ import com.example.data.MayraDatabase
 import com.example.data.MayraPreferences
 import com.example.data.MemoryRepository
 import com.example.data.SecureKeyStore
+import com.example.data.RemoteCatalogManager
+import com.example.model.CatalogSource
+import com.example.model.RemoteMarketPlugin
+import com.example.model.RemoteSkillEntry
 import com.example.model.AiBackendMode
 import com.example.model.ApiKeyTestStatus
 import com.example.model.AppScreen
@@ -50,6 +54,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     private val chatRepository = ChatHistoryRepository(database.chatMessageDao())
     private val memoryRepository = MemoryRepository(database.memoryDao())
     private val aiRepository = MayraAiRepository(application)
+    private val remoteCatalogManager = RemoteCatalogManager(application)
 
     private val _uiState = MutableStateFlow(MayraUiState())
     val uiState: StateFlow<MayraUiState> = _uiState.asStateFlow()
@@ -118,6 +123,25 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         registerNetworkObserver(application)
+
+        viewModelScope.launch {
+            val installedSkills = remoteCatalogManager.loadInstalledSkills()
+            val installedMarket = remoteCatalogManager.loadInstalledMarketPlugins()
+            val cachedSkills = remoteCatalogManager.fetchCachedSkillsCatalog(CatalogSource.MAYA_SKILLS)
+            val cachedMarket = remoteCatalogManager.fetchCachedMayaMarketCatalog()
+            val sizeKb = remoteCatalogManager.getCacheSizeKb()
+            _uiState.update { state ->
+                state.copy(
+                    remoteStore = state.remoteStore.copy(
+                        installedSkills = installedSkills,
+                        installedMarketPlugins = installedMarket,
+                        catalogSkills = cachedSkills,
+                        marketPlugins = cachedMarket,
+                        cacheSizeKb = sizeKb,
+                    )
+                )
+            }
+        }
 
         viewModelScope.launch {
             preferences.settingsFlow.collect { settings ->
@@ -370,6 +394,10 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         val historySnapshot = stateSnapshot.messages
         val currentSettings = stateSnapshot.settings
         val memoriesSnapshot = if (currentSettings.memoryRecallEnabled) stateSnapshot.memories else emptyList()
+        val remoteAddendum = RemoteCatalogManager.buildPromptAddendum(
+            stateSnapshot.remoteStore.installedSkills,
+            stateSnapshot.remoteStore.installedMarketPlugins,
+        )
         val apiKey = secureKeyStore.readGeminiApiKey()
 
         activeGenerationJob = viewModelScope.launch {
@@ -402,6 +430,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                     userName = currentSettings.userName,
                     conciseVoiceMode = currentSettings.conciseVoiceMode,
                     memories = memoriesSnapshot,
+                    remoteSkillsAddendum = remoteAddendum,
                     onPartialReply = { partial ->
                         _uiState.update { it.copy(streamingReply = partial) }
                     },
@@ -643,6 +672,197 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectVoice(voiceName: String) {
         viewModelScope.launch { preferences.updateSelectedVoice(voiceName) }
+    }
+
+    fun selectSkillCatalogSource(source: CatalogSource) {
+        viewModelScope.launch {
+            val cached = remoteCatalogManager.fetchCachedSkillsCatalog(source)
+            _uiState.update { state ->
+                state.copy(
+                    remoteStore = state.remoteStore.copy(
+                        selectedSkillSource = source,
+                        catalogSkills = cached,
+                        skillsError = null,
+                        statusNotice = null,
+                    )
+                )
+            }
+            refreshSkillsCatalog(source)
+        }
+    }
+
+    fun refreshSkillsCatalog(source: CatalogSource = _uiState.value.remoteStore.selectedSkillSource) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(remoteStore = it.remoteStore.copy(isLoadingSkills = true, skillsError = null, statusNotice = null)) }
+            try {
+                val list = remoteCatalogManager.fetchSkillsCatalog(source)
+                val sizeKb = remoteCatalogManager.getCacheSizeKb()
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            catalogSkills = list,
+                            isLoadingSkills = false,
+                            skillsError = null,
+                            statusNotice = "Loaded ${list.size} skills from ${source.label}",
+                            cacheSizeKb = sizeKb,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            isLoadingSkills = false,
+                            skillsError = e.localizedMessage ?: "Skills catalog fetch failed.",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun installRemoteSkill(entry: RemoteSkillEntry) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(remoteStore = it.remoteStore.copy(busyItemKey = entry.key, skillsError = null, statusNotice = null)) }
+            try {
+                remoteCatalogManager.installRemoteSkill(entry)
+                val all = remoteCatalogManager.loadInstalledSkills()
+                val sizeKb = remoteCatalogManager.getCacheSizeKb()
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            installedSkills = all,
+                            busyItemKey = null,
+                            statusNotice = "Installed '${entry.title}' (SHA-256 verified)",
+                            cacheSizeKb = sizeKb,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            busyItemKey = null,
+                            skillsError = e.localizedMessage ?: "Skill install failed.",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleRemoteSkill(skillKey: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = remoteCatalogManager.toggleSkillEnabled(skillKey, enabled)
+            _uiState.update { it.copy(remoteStore = it.remoteStore.copy(installedSkills = updated)) }
+        }
+    }
+
+    fun removeRemoteSkill(skillKey: String) {
+        viewModelScope.launch {
+            val updated = remoteCatalogManager.removeSkill(skillKey)
+            val sizeKb = remoteCatalogManager.getCacheSizeKb()
+            _uiState.update {
+                it.copy(
+                    remoteStore = it.remoteStore.copy(
+                        installedSkills = updated,
+                        cacheSizeKb = sizeKb,
+                        statusNotice = "Skill removed",
+                    )
+                )
+            }
+        }
+    }
+
+    fun refreshMayaMarket() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(remoteStore = it.remoteStore.copy(isLoadingMarket = true, marketError = null)) }
+            try {
+                val list = remoteCatalogManager.fetchMayaMarketCatalog()
+                val sizeKb = remoteCatalogManager.getCacheSizeKb()
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            marketPlugins = list,
+                            isLoadingMarket = false,
+                            marketError = null,
+                            cacheSizeKb = sizeKb,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            isLoadingMarket = false,
+                            marketError = e.localizedMessage ?: "Maya Market fetch failed.",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun installMarketPlugin(plugin: RemoteMarketPlugin) {
+        viewModelScope.launch {
+            try {
+                val updated = remoteCatalogManager.installMarketPlugin(plugin)
+                val sizeKb = remoteCatalogManager.getCacheSizeKb()
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            installedMarketPlugins = updated,
+                            cacheSizeKb = sizeKb,
+                            marketError = null,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        remoteStore = it.remoteStore.copy(
+                            marketError = e.localizedMessage ?: "Failed to add market item.",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleMarketPlugin(name: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = remoteCatalogManager.toggleMarketPluginEnabled(name, enabled)
+            _uiState.update { it.copy(remoteStore = it.remoteStore.copy(installedMarketPlugins = updated)) }
+        }
+    }
+
+    fun removeMarketPlugin(name: String) {
+        viewModelScope.launch {
+            val updated = remoteCatalogManager.removeMarketPlugin(name)
+            val sizeKb = remoteCatalogManager.getCacheSizeKb()
+            _uiState.update {
+                it.copy(
+                    remoteStore = it.remoteStore.copy(
+                        installedMarketPlugins = updated,
+                        cacheSizeKb = sizeKb,
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearRemoteCache() {
+        viewModelScope.launch {
+            val sizeKb = remoteCatalogManager.clearIndexCache()
+            _uiState.update {
+                it.copy(
+                    remoteStore = it.remoteStore.copy(
+                        cacheSizeKb = sizeKb,
+                        statusNotice = "Index cache cleared",
+                    )
+                )
+            }
+        }
     }
 
     override fun onCleared() {
