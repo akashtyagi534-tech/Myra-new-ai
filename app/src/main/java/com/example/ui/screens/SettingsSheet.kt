@@ -104,6 +104,7 @@ fun SettingsSheet(
     onRateChanged: (Float) -> Unit,
     onVoiceSelected: (String) -> Unit,
     onTestVoice: () -> Unit,
+    onOpenPermissionsWizard: () -> Unit,
     onClearCrashLog: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -728,6 +729,22 @@ fun SettingsSheet(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.action_test_voice), fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onOpenPermissionsWizard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color(0xFFF3B74B).copy(alpha = 0.72f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(
+                    text = "Permissions & Setup Wizard (All Switches)",
+                    color = Color(0xFFF3B74B),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))

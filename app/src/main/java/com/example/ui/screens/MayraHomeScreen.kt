@@ -690,7 +690,10 @@ private fun PortraitCompanionLayout(
                             text = when {
                                 uiState.status == AssistantStatus.LISTENING && uiState.liveTranscript.isNotBlank() ->
                                     "“${uiState.liveTranscript}”"
+                                uiState.status == AssistantStatus.LISTENING && uiState.voiceLoopActive ->
+                                    "Listening (Hands-free)..."
                                 uiState.status == AssistantStatus.LISTENING -> "Listening..."
+                                uiState.voiceLoopActive -> "Speaking · bol kar roko"
                                 else -> "Speaking..."
                             },
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),

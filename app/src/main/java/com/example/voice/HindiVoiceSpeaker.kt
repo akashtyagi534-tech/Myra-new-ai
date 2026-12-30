@@ -22,8 +22,9 @@ class HindiVoiceSpeaker(
 ) : TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
-    private var currentPitch: Float = 1.06f
-    private var currentRate: Float = 0.96f
+    private var currentPitch: Float = 1.12f
+    private var currentRate: Float = 0.86f
+    private var currentSoftVolume: Float = 0.92f
     private var preferredVoiceName: String = ""
     private var currentLanguage: MayraLanguage = MayraLanguage.HINDI
     private var deviceVoices: List<Voice> = emptyList()
@@ -187,11 +188,12 @@ class HindiVoiceSpeaker(
     ) {
         currentLanguage = language
         preferredVoiceName = selectedVoiceName
-        // Gently soften cadence and warm pitch in Girlfriend Mode without overwriting user slider prefs
-        val effectivePitch = if (softVoice) pitch * 1.05f else pitch
-        val effectiveRate = if (softVoice) rate * 0.91f else rate
-        currentPitch = effectivePitch.coerceIn(0.8f, 1.3f)
-        currentRate = effectiveRate.coerceIn(0.7f, 1.3f)
+        // Gently soften cadence, warm pitch, and lower harshness in Girlfriend Mode
+        val effectivePitch = if (softVoice) pitch * 1.07f else pitch
+        val effectiveRate = if (softVoice) rate * 0.88f else rate
+        currentPitch = effectivePitch.coerceIn(0.85f, 1.25f)
+        currentRate = effectiveRate.coerceIn(0.75f, 1.20f)
+        currentSoftVolume = if (softVoice) 0.90f else 1.0f
 
         val engine = tts ?: return
         if (!_isReady.value && deviceVoices.isEmpty()) {
@@ -269,7 +271,7 @@ class HindiVoiceSpeaker(
 
             val params = Bundle().apply {
                 putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentSoftVolume)
             }
             _isSpeaking.value = true
             _activeUtteranceId.value = utteranceId

@@ -41,6 +41,7 @@ class MayraPreferences(private val context: Context) {
         val CONCISE_VOICE_MODE = booleanPreferencesKey("concise_voice_mode")
         val MEMORY_RECALL_ENABLED = booleanPreferencesKey("memory_recall_enabled")
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val settingsFlow: Flow<MayraSettings> = context.mayraDataStore.data
@@ -58,13 +59,13 @@ class MayraPreferences(private val context: Context) {
                     ?: MayraLanguage.HINGLISH,
                 personality = prefs[Keys.PERSONALITY]
                     ?.let { name -> MayraPersonality.entries.find { it.name == name } }
-                    ?: MayraPersonality.FRIENDLY,
+                    ?: MayraPersonality.GIRLFRIEND,
                 themeMode = prefs[Keys.THEME_MODE]
                     ?.let { name -> MayraThemeMode.entries.find { it.name == name } }
                     ?: MayraThemeMode.DARK,
                 autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
-                voicePitch = (prefs[Keys.VOICE_PITCH] ?: 1.06f).coerceIn(0.8f, 1.3f),
-                speechRate = (prefs[Keys.SPEECH_RATE] ?: 0.96f).coerceIn(0.7f, 1.3f),
+                voicePitch = (prefs[Keys.VOICE_PITCH] ?: 1.08f).coerceIn(0.8f, 1.3f),
+                speechRate = (prefs[Keys.SPEECH_RATE] ?: 0.94f).coerceIn(0.7f, 1.3f),
                 selectedVoiceName = prefs[Keys.SELECTED_VOICE].orEmpty(),
                 aiMode = prefs[Keys.AI_MODE]
                     ?.let { name -> AiBackendMode.entries.find { it.name == name } }
@@ -80,6 +81,7 @@ class MayraPreferences(private val context: Context) {
                 conciseVoiceMode = prefs[Keys.CONCISE_VOICE_MODE] ?: false,
                 memoryRecallEnabled = prefs[Keys.MEMORY_RECALL_ENABLED] ?: true,
                 hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
+                onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             )
         }
 
@@ -143,5 +145,9 @@ class MayraPreferences(private val context: Context) {
 
     suspend fun updateHapticFeedbackEnabled(enabled: Boolean) {
         context.mayraDataStore.edit { it[Keys.HAPTIC_FEEDBACK_ENABLED] = enabled }
+    }
+
+    suspend fun updateOnboardingCompleted(completed: Boolean) {
+        context.mayraDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
     }
 }

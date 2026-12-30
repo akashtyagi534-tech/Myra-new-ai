@@ -35,6 +35,9 @@ import com.example.model.MessageRole
 import com.example.model.sampleGreetingFor
 import com.example.voice.HindiSpeechListener
 import com.example.voice.HindiVoiceSpeaker
+import com.example.util.MyraDeviceActions
+import com.example.voice.BargeInMonitor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -61,18 +64,26 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     private var activeGenerationJob: Job? = null
     private var keyTestJob: Job? = null
+    private var voiceLoopRearmJob: Job? = null
+    private var quietRetryCount = 0
+    private lateinit var bargeInMonitor: BargeInMonitor
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val voiceSpeaker = HindiVoiceSpeaker(
         context = application,
         onSpeakingFinished = {
+            if (::bargeInMonitor.isInitialized) bargeInMonitor.stop()
+            val shouldContinue = _uiState.value.voiceLoopActive
             _uiState.update { state ->
                 if (state.status == AssistantStatus.SPEAKING) {
                     state.copy(status = AssistantStatus.IDLE, activeSpeakingMessageId = null)
                 } else {
                     state.copy(activeSpeakingMessageId = null)
                 }
+            }
+            if (shouldContinue) {
+                scheduleAutoListen(delayMs = 260L)
             }
         },
     )
@@ -96,21 +107,40 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(liveTranscript = partial) }
         },
         onFinalResult = { spokenText ->
+            quietRetryCount = 0
             _uiState.update { it.copy(liveTranscript = spokenText, audioLevel = 0f) }
             sendPrompt(spokenText)
         },
         onError = { message ->
-            _uiState.update {
-                it.copy(
-                    status = AssistantStatus.IDLE,
-                    audioLevel = 0f,
-                    errorMessage = message,
-                )
+            val keepLoop = _uiState.value.voiceLoopActive && quietRetryCount < 3 &&
+                (message.contains("सुना नहीं") || message.contains("साफ़ सुनाई"))
+            if (keepLoop) {
+                quietRetryCount++
+                _uiState.update { it.copy(audioLevel = 0f, status = AssistantStatus.IDLE) }
+                scheduleAutoListen(delayMs = 380L)
+            } else {
+                quietRetryCount = 0
+                _uiState.update {
+                    it.copy(
+                        status = AssistantStatus.IDLE,
+                        audioLevel = 0f,
+                        voiceLoopActive = false,
+                        errorMessage = message,
+                    )
+                }
             }
         },
     )
 
     init {
+        bargeInMonitor = BargeInMonitor(
+            scope = viewModelScope,
+            onBargeInDetected = {
+                viewModelScope.launch {
+                    handleBargeInInterrupt()
+                }
+            },
+        )
         val storedKey = secureKeyStore.readGeminiApiKey()
         _uiState.update {
             it.copy(
@@ -145,7 +175,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             preferences.settingsFlow.collect { settings ->
-                _uiState.update { it.copy(settings = settings) }
+                _uiState.update { it.copy(settings = settings, settingsLoaded = true) }
                 voiceSpeaker.applyVoiceConfiguration(
                     language = settings.language,
                     selectedVoiceName = settings.selectedVoiceName,
@@ -278,12 +308,15 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startListening() {
+    fun startListening(enableHandsFreeLoop: Boolean = true) {
+        voiceLoopRearmJob?.cancel()
+        bargeInMonitor.stop()
         voiceSpeaker.stop()
         activeGenerationJob?.cancel()
         _uiState.update {
             it.copy(
                 status = AssistantStatus.LISTENING,
+                voiceLoopActive = enableHandsFreeLoop,
                 liveTranscript = "",
                 errorMessage = null,
                 streamingReply = "",
@@ -291,6 +324,35 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         speechListener.startListening(_uiState.value.settings.language)
+    }
+
+    private suspend fun handleBargeInInterrupt() {
+        // User spoke while Myra was speaking -> silence immediately and listen!
+        if (_uiState.value.status != AssistantStatus.SPEAKING && !_uiState.value.voiceLoopActive) return
+        voiceSpeaker.stop()
+        bargeInMonitor.stop()
+        _uiState.update {
+            it.copy(
+                status = AssistantStatus.IDLE,
+                activeSpeakingMessageId = null,
+                liveTranscript = "",
+            )
+        }
+        delay(90L)
+        if (_uiState.value.voiceLoopActive) {
+            startListening(enableHandsFreeLoop = true)
+        }
+    }
+
+    private fun scheduleAutoListen(delayMs: Long) {
+        voiceLoopRearmJob?.cancel()
+        voiceLoopRearmJob = viewModelScope.launch {
+            delay(delayMs)
+            val state = _uiState.value
+            if (state.voiceLoopActive && state.status == AssistantStatus.IDLE) {
+                startListening(enableHandsFreeLoop = true)
+            }
+        }
     }
 
     fun stopListening() {
@@ -305,12 +367,16 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopAllActiveMedia() {
+        voiceLoopRearmJob?.cancel()
+        bargeInMonitor.stop()
         voiceSpeaker.stop()
         speechListener.cancel()
         activeGenerationJob?.cancel()
+        quietRetryCount = 0
         _uiState.update {
             it.copy(
                 status = AssistantStatus.IDLE,
+                voiceLoopActive = false,
                 streamingReply = "",
                 audioLevel = 0f,
                 activeSpeakingMessageId = null,
@@ -319,11 +385,14 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopSpeaking() {
+        voiceLoopRearmJob?.cancel()
+        bargeInMonitor.stop()
         voiceSpeaker.stop()
         _uiState.update {
             it.copy(
                 status = if (it.status == AssistantStatus.SPEAKING) AssistantStatus.IDLE else it.status,
                 activeSpeakingMessageId = null,
+                voiceLoopActive = false,
             )
         }
     }
@@ -418,7 +487,15 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             try {
-                val reply = aiRepository.sendMessageStream(
+                val deviceReply = MyraDeviceActions.tryHandleCommand(
+                    context = getApplication(),
+                    rawText = prompt,
+                    isGfMode = currentSettings.personality == MayraPersonality.GIRLFRIEND,
+                )
+                val reply = if (deviceReply != null) {
+                    deviceReply
+                } else {
+                    aiRepository.sendMessageStream(
                     aiMode = currentSettings.aiMode,
                     apiKey = apiKey,
                     modelName = currentSettings.geminiModel,
@@ -435,6 +512,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(streamingReply = partial) }
                     },
                 )
+                }
 
                 val savedId = chatRepository.addMessage(MessageRole.MAYRA, reply)
                 _uiState.update {
@@ -454,6 +532,9 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     voiceSpeaker.speak(reply, utteranceId = "msg_$savedId")
+                    if (_uiState.value.voiceLoopActive) {
+                        bargeInMonitor.start()
+                    }
                 } else {
                     _uiState.update { it.copy(status = AssistantStatus.IDLE) }
                 }
@@ -865,8 +946,32 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openOnboarding(initialPage: Int = 2) {
+        _uiState.update {
+            it.copy(
+                activeSheet = MayraSheet.NONE,
+                showOnboardingOverride = true,
+                onboardingInitialPage = initialPage,
+            )
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            preferences.updateOnboardingCompleted(true)
+            _uiState.update {
+                it.copy(
+                    showOnboardingOverride = false,
+                    onboardingInitialPage = 0,
+                )
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        voiceLoopRearmJob?.cancel()
+        if (::bargeInMonitor.isInitialized) bargeInMonitor.stop()
         activeGenerationJob?.cancel()
         keyTestJob?.cancel()
         try {

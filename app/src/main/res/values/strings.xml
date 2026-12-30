@@ -46,4 +46,5 @@
     <string name="cd_close">Close</string>
     <string name="cd_fullscreen">Toggle full screen avatar</string>
     <string name="cd_more_actions">More actions and composer</string>
+    <string name="accessibility_service_description">Myra uses Accessibility only when you ask her to open apps, go Home/Back, or read what is on screen.</string>
 </resources>

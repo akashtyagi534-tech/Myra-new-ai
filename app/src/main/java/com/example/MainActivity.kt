@@ -32,6 +32,7 @@ import com.example.ui.MayraViewModel
 import com.example.ui.screens.ChatHistoryScreen
 import com.example.ui.screens.MayraHomeScreen
 import com.example.ui.screens.MemorySheet
+import com.example.ui.screens.OnboardingWizardScreen
 import com.example.ui.screens.PluginsSheet
 import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.SkillsSheet
@@ -97,6 +98,19 @@ private fun MayraAppRoot(
 
     MayraTheme(themeMode = uiState.settings.themeMode) {
         Surface(modifier = Modifier.fillMaxSize()) {
+            val shouldShowOnboarding = uiState.showOnboardingOverride ||
+                (uiState.settingsLoaded && !uiState.settings.onboardingCompleted)
+
+            if (shouldShowOnboarding) {
+                OnboardingWizardScreen(
+                    uiState = uiState,
+                    initialPage = if (uiState.showOnboardingOverride) uiState.onboardingInitialPage else 0,
+                    onSaveApiKey = viewModel::saveGeminiApiKey,
+                    onTestApiKey = viewModel::testGeminiApiKey,
+                    onToggleAutoSpeak = viewModel::updateAutoSpeak,
+                    onFinishOnboarding = viewModel::completeOnboarding,
+                )
+            } else {
             Crossfade(
                 targetState = uiState.currentScreen,
                 label = "mayra_screen_switch",
@@ -159,6 +173,7 @@ private fun MayraAppRoot(
                     onRateChanged = viewModel::updateSpeechRate,
                     onVoiceSelected = viewModel::selectVoice,
                     onTestVoice = viewModel::testMayraVoice,
+                    onOpenPermissionsWizard = { viewModel.openOnboarding(2) },
                     onClearCrashLog = viewModel::clearCrashLog,
                 )
 
@@ -251,6 +266,7 @@ private fun MayraAppRoot(
                         }
                     },
                 )
+            }
             }
         }
     }

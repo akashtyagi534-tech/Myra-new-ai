@@ -267,11 +267,11 @@ val MAYRA_SKILLS = listOf(
 
 data class MayraSettings(
     val language: MayraLanguage = MayraLanguage.HINGLISH,
-    val personality: MayraPersonality = MayraPersonality.FRIENDLY,
+    val personality: MayraPersonality = MayraPersonality.GIRLFRIEND,
     val themeMode: MayraThemeMode = MayraThemeMode.DARK,
     val autoSpeak: Boolean = true,
-    val voicePitch: Float = 1.06f,
-    val speechRate: Float = 0.96f,
+    val voicePitch: Float = 1.08f,
+    val speechRate: Float = 0.94f,
     val selectedVoiceName: String = "",
     val aiMode: AiBackendMode = AiBackendMode.GEMINI_BYOK,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
@@ -281,6 +281,7 @@ data class MayraSettings(
     val conciseVoiceMode: Boolean = false,
     val memoryRecallEnabled: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
+    val onboardingCompleted: Boolean = false,
 )
 
 data class StarterPrompt(
@@ -344,4 +345,8 @@ data class MayraUiState(
     val lastFailedPrompt: String? = null,
     val lastCrashLog: String? = null,
     val remoteStore: RemoteStoreUiState = RemoteStoreUiState(),
+    val settingsLoaded: Boolean = false,
+    val showOnboardingOverride: Boolean = false,
+    val onboardingInitialPage: Int = 0,
+    val voiceLoopActive: Boolean = false,
 )
