@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        com.example.data.CrashLogStore.install(this)
         configureAppCheck(this, intent)
 
         enableEdgeToEdge(
@@ -158,6 +159,7 @@ private fun MayraAppRoot(
                     onRateChanged = viewModel::updateSpeechRate,
                     onVoiceSelected = viewModel::selectVoice,
                     onTestVoice = viewModel::testMayraVoice,
+                    onClearCrashLog = viewModel::clearCrashLog,
                 )
 
                 MayraSheet.SKILLS -> SkillsSheet(

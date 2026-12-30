@@ -113,6 +113,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                 hasGeminiApiKey = !storedKey.isNullOrBlank(),
                 geminiApiKeyMasked = SecureKeyStore.maskKey(storedKey),
                 isOnline = checkCurrentOnline(application),
+                lastCrashLog = com.example.data.CrashLogStore.read(application),
             )
         }
 
@@ -485,7 +486,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveGeminiApiKey(rawKey: String) {
-        val trimmed = rawKey.trim()
+        val trimmed = SecureKeyStore.sanitizeKey(rawKey)
         secureKeyStore.saveGeminiApiKey(trimmed)
         _uiState.update {
             it.copy(
@@ -503,6 +504,11 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCrashLog() {
+        com.example.data.CrashLogStore.clear(getApplication())
+        _uiState.update { it.copy(lastCrashLog = null) }
+    }
+
     fun clearGeminiApiKey() {
         secureKeyStore.clearGeminiApiKey()
         _uiState.update {
@@ -515,7 +521,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testGeminiApiKey(candidateKey: String? = null) {
-        val keyToTest = candidateKey?.trim()?.takeIf { it.isNotEmpty() }
+        val keyToTest = candidateKey?.let { SecureKeyStore.sanitizeKey(it) }?.takeIf { it.isNotEmpty() }
             ?: secureKeyStore.readGeminiApiKey().orEmpty()
         val model = _uiState.value.settings.geminiModel
 

@@ -104,14 +104,16 @@ fun SettingsSheet(
     onRateChanged: (Float) -> Unit,
     onVoiceSelected: (String) -> Unit,
     onTestVoice: () -> Unit,
+    onClearCrashLog: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val settings = uiState.settings
 
     var keyDraft by remember { mutableStateOf("") }
     var showKeyText by remember { mutableStateOf(false) }
-    var modelDraft by remember(settings.geminiModel) { mutableStateOf(settings.geminiModel) }
-    var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
+    var modelDraft by remember { mutableStateOf(settings.geminiModel) }
+    var nameDraft by remember { mutableStateOf(settings.userName) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -753,6 +755,52 @@ fun SettingsSheet(
                             .heightIn(min = 46.dp)
                             .testTag("theme_chip_${mode.name.lowercase()}"),
                     )
+                }
+            }
+
+            if (uiState.lastCrashLog != null) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF3E1422).copy(alpha = 0.90f),
+                    border = BorderStroke(1.dp, SoftErrorCyber.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Last Crash Report",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = SoftErrorCyber,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = { copyToClipboard(context, uiState.lastCrashLog) },
+                                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
+                            ) {
+                                Text("Copy", color = ElectricCyan, fontSize = 12.sp)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            IconButton(onClick = onClearCrashLog) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Clear crash log",
+                                    tint = SoftErrorCyber,
+                                )
+                            }
+                        }
+                        Text(
+                            text = uiState.lastCrashLog.take(700),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFE4E8),
+                        )
+                    }
                 }
             }
         }

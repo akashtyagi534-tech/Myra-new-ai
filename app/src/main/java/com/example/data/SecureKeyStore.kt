@@ -46,7 +46,7 @@ class SecureKeyStore(context: Context) {
     }
 
     fun saveGeminiApiKey(rawKey: String): Boolean {
-        val trimmed = rawKey.trim()
+        val trimmed = sanitizeKey(rawKey)
         if (trimmed.isEmpty()) {
             clearGeminiApiKey()
             return true
@@ -70,7 +70,10 @@ class SecureKeyStore(context: Context) {
     }
 
     fun readGeminiApiKey(): String? {
-        memoryFallbackKey?.let { if (it.isNotBlank()) return it }
+        memoryFallbackKey?.let {
+            val clean = sanitizeKey(it)
+            if (clean.isNotBlank()) return clean
+        }
         val ctBase64 = prefs.getString(PREF_KEY_CIPHERTEXT, null) ?: return null
         val ivBase64 = prefs.getString(PREF_KEY_IV, null) ?: return null
         return try {
@@ -78,7 +81,7 @@ class SecureKeyStore(context: Context) {
             val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
             val ct = Base64.decode(ctBase64, Base64.NO_WRAP)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
-            val plain = String(cipher.doFinal(ct), Charsets.UTF_8).trim()
+            val plain = sanitizeKey(String(cipher.doFinal(ct), Charsets.UTF_8))
             if (plain.isNotEmpty()) {
                 memoryFallbackKey = plain
                 plain
@@ -100,8 +103,25 @@ class SecureKeyStore(context: Context) {
     }
 
     companion object {
+        fun sanitizeKey(raw: String?): String {
+            if (raw == null) return ""
+            var cleaned = raw
+                .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+                .trim()
+            if (cleaned.startsWith("Bearer ", ignoreCase = true)) {
+                cleaned = cleaned.substring(7).trim()
+            }
+            if ((cleaned.startsWith("\"") && cleaned.endsWith("\"")) ||
+                (cleaned.startsWith("'") && cleaned.endsWith("'"))
+            ) {
+                cleaned = cleaned.substring(1, cleaned.length - 1).trim()
+            }
+            // Remove stray internal spaces/newlines from mobile copy-paste
+            return cleaned.replace(Regex("\\s+"), "")
+        }
+
         fun maskKey(key: String?): String {
-            val trimmed = key?.trim().orEmpty()
+            val trimmed = sanitizeKey(key)
             if (trimmed.isEmpty()) return ""
             return when {
                 trimmed.length <= 8 -> "••••••"

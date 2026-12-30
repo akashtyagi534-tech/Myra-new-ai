@@ -43,7 +43,7 @@ private const val TAG = "MayraAiRepository"
 private const val GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 private const val FIREBASE_PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FIREBASE_FALLBACK_MODEL = "gemini-3.5-flash-lite"
-private const val BYOK_FALLBACK_MODEL = "gemini-2.0-flash"
+private const val BYOK_FALLBACK_MODEL = "gemini-2.5-flash"
 private const val PRIMARY_TIMEOUT_MS = 30_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_HISTORY_TURNS = 18
@@ -287,16 +287,24 @@ class MayraAiRepository(private val appContext: Context) {
         userMessage: String,
         onPartialReply: (String) -> Unit,
     ): String = withContext(Dispatchers.IO) {
-        val encodedModel = URLEncoder.encode(modelName, "UTF-8")
+        val cleanedKey = com.example.data.SecureKeyStore.sanitizeKey(apiKey)
+        if (cleanedKey.isEmpty() || cleanedKey.any { it.code < 0x21 || it.code > 0x7E }) {
+            throw MissingApiKeyException("Invalid characters in Gemini API key. Settings mein key ko dubara paste karke Save karein.")
+        }
+        val encodedModel = URLEncoder.encode(modelName.trim(), "UTF-8")
         val url = "$GEMINI_API_BASE/$encodedModel:streamGenerateContent?alt=sse"
         val payload = buildGeminiRequestBody(systemPrompt, history, userMessage)
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", apiKey)
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
+        val request = try {
+            Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", cleanedKey)
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+        } catch (e: IllegalArgumentException) {
+            throw MissingApiKeyException("API key format invalid hai: ${e.message}. Google AI Studio se valid key paste karein.")
+        }
 
         val call = httpClient.newCall(request)
         try {
@@ -340,7 +348,7 @@ class MayraAiRepository(private val appContext: Context) {
         apiKey: String,
         modelName: String,
     ): GeminiKeyTestResult = withContext(Dispatchers.IO) {
-        val cleanedKey = apiKey.trim()
+        val cleanedKey = com.example.data.SecureKeyStore.sanitizeKey(apiKey)
         val selectedModel = modelName.trim().ifEmpty { DEFAULT_GEMINI_MODEL }
         if (cleanedKey.isEmpty()) {
             return@withContext GeminiKeyTestResult(
@@ -350,37 +358,45 @@ class MayraAiRepository(private val appContext: Context) {
                 errorMessage = "API key khaali hai.",
             )
         }
-
-        val startMs = System.currentTimeMillis()
-        val encodedModel = URLEncoder.encode(selectedModel, "UTF-8")
-        val url = "$GEMINI_API_BASE/$encodedModel:generateContent"
-        val body = JSONObject().apply {
-            put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().apply {
-                        put("role", "user")
-                        put("parts", JSONArray().put(JSONObject().put("text", "Reply with only: Ready!")))
-                    }
-                )
-            )
-            put(
-                "generationConfig",
-                JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("maxOutputTokens", 16)
-                }
+        if (cleanedKey.any { it.code < 0x21 || it.code > 0x7E }) {
+            return@withContext GeminiKeyTestResult(
+                success = false,
+                model = selectedModel,
+                latencyMs = 0L,
+                errorMessage = "API key mein invalid characters hain. Dubara copy-paste karein.",
             )
         }
 
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("x-goog-api-key", cleanedKey)
-            .addHeader("Content-Type", "application/json")
-            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
+        val startMs = System.currentTimeMillis()
         try {
+            val encodedModel = URLEncoder.encode(selectedModel, "UTF-8")
+            val url = "$GEMINI_API_BASE/$encodedModel:generateContent"
+            val body = JSONObject().apply {
+                put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().apply {
+                            put("role", "user")
+                            put("parts", JSONArray().put(JSONObject().put("text", "Reply with only: Ready!")))
+                        }
+                    )
+                )
+                put(
+                    "generationConfig",
+                    JSONObject().apply {
+                        put("temperature", 0.1)
+                        put("maxOutputTokens", 16)
+                    }
+                )
+            }
+
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", cleanedKey)
+                .addHeader("Content-Type", "application/json")
+                .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+
             httpClient.newCall(request).execute().use { response ->
                 val latency = System.currentTimeMillis() - startMs
                 val rawBody = response.body?.string().orEmpty()
@@ -479,15 +495,15 @@ class MayraAiRepository(private val appContext: Context) {
         }
         return when (code) {
             400 -> if (detail.contains("API key", ignoreCase = true)) {
-                "Invalid Gemini API key (400). Settings mein apni key verify karein."
+                "Invalid Gemini API key (400): ${detail.take(120)}"
             } else {
-                "Gemini request error (400): ${detail.ifBlank { "Check model '$modelName'." }}"
+                "Gemini request error (400): ${detail.ifBlank { "Check model '$modelName'." }.take(140)}"
             }
-            401, 403 -> "API key authorize nahi hui ($code). Google AI Studio se valid Gemini key check karein."
-            404 -> "Model '$modelName' nahi mila (404). Settings mein 'gemini-2.5-flash' try karein."
+            401, 403 -> "API key authorize nahi hui ($code): ${detail.ifBlank { "Google AI Studio se valid Gemini key check karein." }.take(140)}"
+            404 -> "Model '$modelName' nahi mila (404). Settings mein 'gemini-3.5-flash-lite' ya 'gemini-2.5-flash' try karein."
             429 -> "Rate limit / quota poora ho gaya (429). Thodi der baad try karein ya doosra model chunein."
             503, 504 -> "Gemini server busy hai ($code). Thodi der mein retry karein."
-            else -> "Gemini API error ($code): ${detail.ifBlank { "Please try again." }}"
+            else -> "Gemini API error ($code): ${detail.ifBlank { "Please try again." }.take(140)}"
         }
     }
 

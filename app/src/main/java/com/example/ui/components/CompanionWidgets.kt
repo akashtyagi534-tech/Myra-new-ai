@@ -331,11 +331,11 @@ fun SideNavRail(
     onProClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val railWidth = if (compact) 58.dp else 78.dp
-    val tileSize = if (compact) 40.dp else 48.dp
+    val railWidth = if (compact) 56.dp else 78.dp
+    val tileSize = if (compact) 34.dp else 48.dp
 
     GlassPanel(
-        shape = RoundedCornerShape(if (compact) 20.dp else 26.dp),
+        shape = RoundedCornerShape(if (compact) 18.dp else 26.dp),
         containerAlpha = 0.56f,
         modifier = modifier
             .width(railWidth)
@@ -343,10 +343,10 @@ fun SideNavRail(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = if (compact) 8.dp else 12.dp, horizontal = 4.dp),
+                .padding(vertical = if (compact) 6.dp else 12.dp, horizontal = 3.dp),
         ) {
             NavRailItem(
                 label = "Home",
@@ -464,7 +464,7 @@ private fun NavRailItem(
                     imageVector = icon,
                     contentDescription = label,
                     tint = if (selected) Color.White else accentColor.copy(alpha = 0.95f),
-                    modifier = Modifier.size(if (compact) 21.dp else 24.dp),
+                    modifier = Modifier.size(if (compact) 18.dp else 24.dp),
                 )
             }
             if (showBadgeDot) {
@@ -478,11 +478,12 @@ private fun NavRailItem(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(1.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (compact) 9.5.sp else 11.sp,
+                fontSize = if (compact) 8.5.sp else 11.sp,
+                lineHeight = if (compact) 10.sp else 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             ),
             color = if (selected) IceWhiteText else MistBlueText,

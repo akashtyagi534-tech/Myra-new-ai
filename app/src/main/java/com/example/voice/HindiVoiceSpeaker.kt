@@ -232,14 +232,22 @@ class HindiVoiceSpeaker(
                 _activeVoiceLabel.value = option?.label ?: formatVoiceLabel(chosenVoice, 0)
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to apply voice ${chosenVoice.name}", e)
-                engine.language = targetLocale
+                try {
+                    engine.language = targetLocale
+                } catch (inner: Exception) {
+                    Log.w(TAG, "Unable to fallback TTS language", inner)
+                }
                 _activeVoiceLabel.value = if (language == MayraLanguage.ENGLISH) "Indian EN" else "हिंदी (Auto Female)"
             }
         } else {
-            val result = engine.setLanguage(targetLocale)
-            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                Log.w(TAG, "Target locale $targetLocale not fully available; falling back to default")
-                engine.language = Locale.forLanguageTag("hi-IN")
+            try {
+                val result = engine.setLanguage(targetLocale)
+                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    Log.w(TAG, "Target locale $targetLocale not fully available; falling back to default")
+                    engine.language = Locale.forLanguageTag("hi-IN")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to set TTS language $targetLocale", e)
             }
             _activeVoiceLabel.value = if (language == MayraLanguage.ENGLISH) "Indian EN (Default)" else "हिंदी (Default)"
         }
@@ -255,16 +263,23 @@ class HindiVoiceSpeaker(
         val cleaned = sanitizeForSpeech(rawText)
         if (cleaned.isBlank()) return
 
-        engine.setPitch(currentPitch)
-        engine.setSpeechRate(currentRate)
+        try {
+            engine.setPitch(currentPitch)
+            engine.setSpeechRate(currentRate)
 
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            val params = Bundle().apply {
+                putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            _isSpeaking.value = true
+            _activeUtteranceId.value = utteranceId
+            engine.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        } catch (e: Exception) {
+            Log.e(TAG, "TTS speak failed safely", e)
+            _isSpeaking.value = false
+            _activeUtteranceId.value = null
+            onSpeakingFinished()
         }
-        _isSpeaking.value = true
-        _activeUtteranceId.value = utteranceId
-        engine.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
     }
 
     fun stop() {

@@ -203,19 +203,19 @@ fun VoiceDock(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = (-6).dp),
+                .offset(y = (-4).dp),
         ) {
             ChibiMicOrb(
                 status = status,
                 audioLevel = audioLevel,
-                orbSize = 96.dp,
+                orbSize = 86.dp,
                 onTap = onMicClick,
             )
             // Overlapping electric-blue TAP TO SPEAK pill
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .offset(y = (-14).dp)
+                    .offset(y = (-12).dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         brush = Brush.horizontalGradient(
@@ -233,15 +233,15 @@ fun VoiceDock(
                         shape = RoundedCornerShape(50),
                     )
                     .clickable(onClick = onMicClick)
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
                     .testTag("primary_mic_button"),
             ) {
                 Text(
                     text = pillLabel,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 0.9.sp,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.7.sp,
                     ),
                     color = Color.White,
                     maxLines = 1,

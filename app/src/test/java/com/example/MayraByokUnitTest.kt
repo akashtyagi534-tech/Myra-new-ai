@@ -28,6 +28,7 @@ class MayraByokUnitTest {
         assertEquals("", SecureKeyStore.maskKey(null))
         assertEquals("••••••", SecureKeyStore.maskKey("123456"))
         assertEquals("AIza••••••9kQx", SecureKeyStore.maskKey("AIzaSyDummyKeyValue9kQx"))
+        assertEquals("AIzaSyTest123", SecureKeyStore.sanitizeKey("  \"Bearer AIzaSyTest123\n\u200B\"  "))
     }
 
     @Test

@@ -644,7 +644,7 @@ private fun PortraitCompanionLayout(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(332.dp),
+                    .height(368.dp),
             ) {
                 SideNavRail(
                     activeSheet = uiState.activeSheet,
@@ -817,7 +817,7 @@ private fun PortraitCompanionLayout(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(64.dp))
         }
 
         InlineComposerBar(

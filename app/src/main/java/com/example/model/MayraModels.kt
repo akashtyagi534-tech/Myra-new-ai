@@ -119,13 +119,18 @@ data class GeminiModelOption(
     val note: String,
 )
 
-val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 val GEMINI_MODEL_OPTIONS = listOf(
     GeminiModelOption(
+        id = "gemini-3.5-flash-lite",
+        label = "3.5 Flash-Lite",
+        note = "Default · ultra-fast & efficient",
+    ),
+    GeminiModelOption(
         id = "gemini-2.5-flash",
         label = "2.5 Flash",
-        note = "Fast & balanced (Recommended)",
+        note = "Fast & balanced fallback",
     ),
     GeminiModelOption(
         id = "gemini-2.5-pro",
@@ -135,7 +140,7 @@ val GEMINI_MODEL_OPTIONS = listOf(
     GeminiModelOption(
         id = "gemini-2.0-flash",
         label = "2.0 Flash",
-        note = "Ultra-light fallback",
+        note = "Legacy lightweight model",
     ),
 )
 
@@ -337,4 +342,5 @@ data class MayraUiState(
     val apiKeyTestStatus: ApiKeyTestStatus = ApiKeyTestStatus.Idle,
     val composerText: String = "",
     val lastFailedPrompt: String? = null,
+    val lastCrashLog: String? = null,
 )
