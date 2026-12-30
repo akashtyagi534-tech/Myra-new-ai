@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Translate
@@ -81,6 +82,7 @@ import com.example.model.AssistantStatus
 import com.example.model.ChatMessage
 import com.example.model.GEMINI_MODEL_OPTIONS
 import com.example.model.MayraMood
+import com.example.model.MayraPersonality
 import com.example.model.MayraSheet
 import com.example.model.MayraUiState
 import com.example.model.MessageRole
@@ -117,6 +119,7 @@ fun MayraHomeScreen(
     onOpenSheet: (MayraSheet) -> Unit,
     onHomeNavClick: () -> Unit,
     onCycleLanguage: () -> Unit,
+    onToggleGirlfriendMode: () -> Unit,
     onMoodSelected: (MayraMood) -> Unit,
     onPlayLatest: () -> Unit,
     onStopAll: () -> Unit,
@@ -134,13 +137,32 @@ fun MayraHomeScreen(
     val context = LocalContext.current
     val settings = uiState.settings
     val language = settings.language
+    val isGirlfriendMode = settings.personality == MayraPersonality.GIRLFRIEND
     val modelShortLabel = remember(settings.geminiModel) {
         GEMINI_MODEL_OPTIONS.find { it.id == settings.geminiModel }?.label ?: settings.geminiModel
     }
 
-    val previewMessages = remember(uiState.messages, settings.userName) {
+    val previewMessages = remember(uiState.messages, settings.userName, isGirlfriendMode) {
         if (uiState.messages.isNotEmpty()) {
             uiState.messages.takeLast(3)
+        } else if (isGirlfriendMode) {
+            listOf(
+                ChatMessage(
+                    id = -1L,
+                    role = MessageRole.MAYRA,
+                    text = "Hey jaanu! ❤️ Main tumhari MYRA hoon, mera bachha. Aaj kaisa raha tumhara din, babu?",
+                ),
+                ChatMessage(
+                    id = -2L,
+                    role = MessageRole.USER,
+                    text = "Thoda thak gaya hoon, pyar se baat karo na",
+                ),
+                ChatMessage(
+                    id = -3L,
+                    role = MessageRole.MAYRA,
+                    text = "Aww shona, idhar aao na... Main hoon tumhare saath! Thoda paani piyo aur relax karo, mera bachha. Bolo, aaj kya hua? Main soft awaaz mein sun rahi hoon jaanu 💕",
+                ),
+            )
         } else {
             listOf(
                 ChatMessage(
@@ -162,11 +184,15 @@ fun MayraHomeScreen(
         }
     }
 
-    val moodTint = when (settings.mood) {
-        MayraMood.HAPPY -> ElectricCyan
-        MayraMood.THINKING -> Color(0xFF60A5FA)
-        MayraMood.SURPRISED -> NeonPinkScript
-        MayraMood.SAD -> ElectricViolet
+    val moodTint = if (isGirlfriendMode) {
+        NeonPinkScript
+    } else {
+        when (settings.mood) {
+            MayraMood.HAPPY -> ElectricCyan
+            MayraMood.THINKING -> Color(0xFF60A5FA)
+            MayraMood.SURPRISED -> NeonPinkScript
+            MayraMood.SAD -> ElectricViolet
+        }
     }
 
     Box(
@@ -304,6 +330,7 @@ fun MayraHomeScreen(
                     onOpenSheet = onOpenSheet,
                     onHomeNavClick = onHomeNavClick,
                     onCycleLanguage = onCycleLanguage,
+                    onToggleGirlfriendMode = onToggleGirlfriendMode,
                     onMoodSelected = onMoodSelected,
                     onPlayLatest = onPlayLatest,
                     onStopAll = onStopAll,
@@ -328,6 +355,7 @@ fun MayraHomeScreen(
                     onOpenSheet = onOpenSheet,
                     onHomeNavClick = onHomeNavClick,
                     onCycleLanguage = onCycleLanguage,
+                    onToggleGirlfriendMode = onToggleGirlfriendMode,
                     onMoodSelected = onMoodSelected,
                     onPlayLatest = onPlayLatest,
                     onStopAll = onStopAll,
@@ -357,6 +385,7 @@ private fun LandscapeReferenceLayout(
     onOpenSheet: (MayraSheet) -> Unit,
     onHomeNavClick: () -> Unit,
     onCycleLanguage: () -> Unit,
+    onToggleGirlfriendMode: () -> Unit,
     onMoodSelected: (MayraMood) -> Unit,
     onPlayLatest: () -> Unit,
     onStopAll: () -> Unit,
@@ -397,6 +426,11 @@ private fun LandscapeReferenceLayout(
             ) {
                 BrandTitleCluster(compact = false)
                 Spacer(modifier = Modifier.weight(1f))
+                GirlfriendModeChip(
+                    active = settings.personality == MayraPersonality.GIRLFRIEND,
+                    onClick = onToggleGirlfriendMode,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 LanguageMiniChip(languageShort = settings.language.shortLabel, onClick = onCycleLanguage)
                 Spacer(modifier = Modifier.width(8.dp))
                 OnlineStatusPill(
@@ -541,6 +575,7 @@ private fun PortraitCompanionLayout(
     onOpenSheet: (MayraSheet) -> Unit,
     onHomeNavClick: () -> Unit,
     onCycleLanguage: () -> Unit,
+    onToggleGirlfriendMode: () -> Unit,
     onMoodSelected: (MayraMood) -> Unit,
     onPlayLatest: () -> Unit,
     onStopAll: () -> Unit,
@@ -583,7 +618,16 @@ private fun PortraitCompanionLayout(
                         onClick = { onOpenSheet(MayraSheet.PRO_API_KEY) },
                     )
                 }
-                LiveClockDatePill()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GirlfriendModeChip(
+                        active = settings.personality == MayraPersonality.GIRLFRIEND,
+                        onClick = onToggleGirlfriendMode,
+                    )
+                    LiveClockDatePill()
+                }
             }
         }
 
@@ -866,6 +910,42 @@ private fun LanguageMiniChip(
             )
             Text(
                 text = languageShort,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = IceWhiteText,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GirlfriendModeChip(
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) Color(0xFF6B1B54).copy(alpha = 0.88f) else CyberGlassCard.copy(alpha = 0.72f),
+        border = BorderStroke(
+            width = if (active) 1.3.dp else 1.dp,
+            color = if (active) NeonPinkScript else NeonPinkScript.copy(alpha = 0.45f),
+        ),
+        modifier = Modifier.testTag("gf_mode_chip"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = "Girlfriend Mode",
+                tint = NeonPinkScript,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = if (active) "GF On" else "GF Mode",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = IceWhiteText,
                 maxLines = 1,

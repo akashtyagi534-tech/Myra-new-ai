@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Verified
@@ -478,7 +479,67 @@ fun SettingsSheet(
             SectionTitle(if (settings.language == MayraLanguage.ENGLISH) "Personality" else "Myra ka Swabhav")
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MayraPersonality.entries.chunked(2).forEach { pair ->
+                // Featured Girlfriend Mode full-width card
+                val gfSelected = settings.personality == MayraPersonality.GIRLFRIEND
+                Surface(
+                    onClick = { onPersonalitySelected(MayraPersonality.GIRLFRIEND) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (gfSelected) {
+                        Color(0xFF4A1842).copy(alpha = 0.85f)
+                    } else {
+                        CyberGlassCard.copy(alpha = 0.65f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = if (gfSelected) 1.5.dp else 1.dp,
+                            color = if (gfSelected) Color(0xFFF472B6) else Color(0xFFF472B6).copy(alpha = 0.42f),
+                            shape = RoundedCornerShape(18.dp),
+                        )
+                        .testTag("personality_girlfriend"),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(14.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = Color(0xFFF472B6),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = MayraPersonality.GIRLFRIEND.displayLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IceWhiteText,
+                            )
+                            Text(
+                                text = if (settings.language == MayraLanguage.ENGLISH) {
+                                    MayraPersonality.GIRLFRIEND.subtitleEnglish
+                                } else {
+                                    MayraPersonality.GIRLFRIEND.subtitleHindi
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistBlueText,
+                            )
+                        }
+                        if (gfSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Active",
+                                tint = Color(0xFFF472B6),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                MayraPersonality.entries
+                    .filter { it != MayraPersonality.GIRLFRIEND }
+                    .chunked(2)
+                    .forEach { pair ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),

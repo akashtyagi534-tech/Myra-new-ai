@@ -159,6 +159,7 @@ fun SkillsSheet(
 fun PluginsSheet(
     uiState: MayraUiState,
     onDismiss: () -> Unit,
+    onToggleGirlfriendMode: (Boolean) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onToggleFeaturesCard: (Boolean) -> Unit,
     onToggleConciseVoice: (Boolean) -> Unit,
@@ -192,6 +193,12 @@ fun PluginsSheet(
                 onDismiss = onDismiss,
             )
 
+            PluginToggleCard(
+                title = "Girlfriend Mode 💖 (Soft Voice)",
+                subtitle = "Sweet GF vibe using jaanu, babu, shona & mera bachha with gentler voice",
+                checked = s.personality == com.example.model.MayraPersonality.GIRLFRIEND,
+                onCheckedChange = onToggleGirlfriendMode,
+            )
             PluginToggleCard(
                 title = "Auto-Speak Replies",
                 subtitle = "Read every Myra reply aloud in female voice automatically",

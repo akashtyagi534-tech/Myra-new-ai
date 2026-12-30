@@ -216,9 +216,17 @@ fun ChatHistoryScreen(
                             color = IceWhiteText,
                         )
                         Text(
-                            text = "${language.shortLabel} · ${uiState.settings.mood.emoji} ${uiState.settings.mood.label}",
+                            text = if (uiState.settings.personality == com.example.model.MayraPersonality.GIRLFRIEND) {
+                                "${language.shortLabel} · Girlfriend Mode 💖 · Soft Voice"
+                            } else {
+                                "${language.shortLabel} · ${uiState.settings.mood.emoji} ${uiState.settings.mood.label}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = ElectricCyan,
+                            color = if (uiState.settings.personality == com.example.model.MayraPersonality.GIRLFRIEND) {
+                                Color(0xFFF472B6)
+                            } else {
+                                ElectricCyan
+                            },
                         )
                     }
                     IconButton(onClick = onOpenSettings) {

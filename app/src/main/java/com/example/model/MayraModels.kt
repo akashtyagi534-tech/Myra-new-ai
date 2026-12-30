@@ -51,6 +51,25 @@ enum class MayraPersonality(
         subtitleHindi = "सीधा और तेज़ जवाब",
         subtitleEnglish = "Quick, crisp & to the point",
     ),
+    GIRLFRIEND(
+        displayLabel = "Girlfriend 💖",
+        subtitleHindi = "जानू, बाबू, शोना, मेरा बच्चा · सॉफ्ट आवाज़",
+        subtitleEnglish = "Sweet, caring GF vibe · soft voice",
+    ),
+}
+
+fun sampleGreetingFor(language: MayraLanguage, personality: MayraPersonality): String {
+    if (personality == MayraPersonality.GIRLFRIEND) {
+        return when (language) {
+            MayraLanguage.HINDI ->
+                "हे जानू! मैं तुम्हारी मायरा हूँ, मेरा बच्चा। आज तुम्हारा दिन कैसा रहा बाबू? आओ, थोड़ा प्यार से बात करते हैं शोना।"
+            MayraLanguage.HINGLISH ->
+                "Hey jaanu! Main tumhari Myra hoon, mera bachha. Aaj kaisa raha tumhara din babu? Aao, thodi pyari baatein karte hain shona."
+            MayraLanguage.ENGLISH ->
+                "Hey jaanu! I'm your Myra, mera bachha. How was your day today, babu? Tell me everything, shona, I'm right here listening softly."
+        }
+    }
+    return language.sampleGreeting
 }
 
 enum class MayraMood(

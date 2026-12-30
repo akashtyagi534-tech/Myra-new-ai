@@ -183,11 +183,15 @@ class HindiVoiceSpeaker(
         selectedVoiceName: String,
         pitch: Float,
         rate: Float,
+        softVoice: Boolean = false,
     ) {
         currentLanguage = language
         preferredVoiceName = selectedVoiceName
-        currentPitch = pitch.coerceIn(0.8f, 1.3f)
-        currentRate = rate.coerceIn(0.7f, 1.3f)
+        // Gently soften cadence and warm pitch in Girlfriend Mode without overwriting user slider prefs
+        val effectivePitch = if (softVoice) pitch * 1.05f else pitch
+        val effectiveRate = if (softVoice) rate * 0.91f else rate
+        currentPitch = effectivePitch.coerceIn(0.8f, 1.3f)
+        currentRate = effectiveRate.coerceIn(0.7f, 1.3f)
 
         val engine = tts ?: return
         if (!_isReady.value && deviceVoices.isEmpty()) {

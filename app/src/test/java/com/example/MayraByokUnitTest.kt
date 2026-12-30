@@ -105,4 +105,23 @@ class MayraByokUnitTest {
         assertTrue(repo.formatGeminiHttpError(429, "", "gemini-2.5-flash").contains("429"))
         assertTrue(repo.formatGeminiHttpError(404, "", "bad-model").contains("bad-model"))
     }
+
+    @Test
+    fun `buildSystemPromptText for Girlfriend mode includes affectionate soft voice rules`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = MayraAiRepository(context)
+        val prompt = repo.buildSystemPromptText(
+            language = MayraLanguage.HINGLISH,
+            personality = MayraPersonality.GIRLFRIEND,
+            mood = MayraMood.HAPPY,
+            userName = "Akash",
+            conciseVoiceMode = false,
+            memories = emptyList(),
+        )
+        assertTrue(prompt.contains("girlfriend"))
+        assertTrue(prompt.contains("jaanu"))
+        assertTrue(prompt.contains("babu"))
+        assertTrue(prompt.contains("shona"))
+        assertTrue(prompt.contains("mera bachha"))
+    }
 }

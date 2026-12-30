@@ -108,6 +108,7 @@ private fun MayraAppRoot(
                         onOpenSheet = viewModel::openSheet,
                         onHomeNavClick = { viewModel.dismissSheet() },
                         onCycleLanguage = viewModel::cycleLanguage,
+                        onToggleGirlfriendMode = viewModel::toggleGirlfriendMode,
                         onMoodSelected = viewModel::updateMood,
                         onPlayLatest = viewModel::replayLatestReply,
                         onStopAll = viewModel::stopAllActiveMedia,
@@ -167,6 +168,7 @@ private fun MayraAppRoot(
                 MayraSheet.PLUGINS -> PluginsSheet(
                     uiState = uiState,
                     onDismiss = viewModel::dismissSheet,
+                    onToggleGirlfriendMode = viewModel::setGirlfriendMode,
                     onToggleAutoSpeak = viewModel::updateAutoSpeak,
                     onToggleFeaturesCard = viewModel::updateShowFeaturesCard,
                     onToggleConciseVoice = viewModel::updateConciseVoiceMode,

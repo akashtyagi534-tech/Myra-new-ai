@@ -28,6 +28,7 @@ import com.example.model.MayraSheet
 import com.example.model.MayraThemeMode
 import com.example.model.MayraUiState
 import com.example.model.MessageRole
+import com.example.model.sampleGreetingFor
 import com.example.voice.HindiSpeechListener
 import com.example.voice.HindiVoiceSpeaker
 import kotlinx.coroutines.CancellationException
@@ -125,6 +126,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                     selectedVoiceName = settings.selectedVoiceName,
                     pitch = settings.voicePitch,
                     rate = settings.speechRate,
+                    softVoice = settings.personality == MayraPersonality.GIRLFRIEND,
                 )
             }
         }
@@ -151,6 +153,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                         selectedVoiceName = s.selectedVoiceName,
                         pitch = s.voicePitch,
                         rate = s.speechRate,
+                        softVoice = s.personality == MayraPersonality.GIRLFRIEND,
                     )
                 }
             }
@@ -317,6 +320,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             selectedVoiceName = s.selectedVoiceName,
             pitch = s.voicePitch,
             rate = s.speechRate,
+            softVoice = s.personality == MayraPersonality.GIRLFRIEND,
         )
         _uiState.update {
             it.copy(
@@ -335,9 +339,10 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             selectedVoiceName = s.selectedVoiceName,
             pitch = s.voicePitch,
             rate = s.speechRate,
+            softVoice = s.personality == MayraPersonality.GIRLFRIEND,
         )
         _uiState.update { it.copy(status = AssistantStatus.SPEAKING, activeSpeakingMessageId = -99L) }
-        voiceSpeaker.speak(s.language.sampleGreeting, utteranceId = "voice_test")
+        voiceSpeaker.speak(sampleGreetingFor(s.language, s.personality), utteranceId = "voice_test")
     }
 
     fun submitComposerText() {
@@ -560,6 +565,19 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updatePersonality(personality: MayraPersonality) {
         viewModelScope.launch { preferences.updatePersonality(personality) }
+    }
+
+    fun toggleGirlfriendMode() {
+        val next = if (_uiState.value.settings.personality == MayraPersonality.GIRLFRIEND) {
+            MayraPersonality.FRIENDLY
+        } else {
+            MayraPersonality.GIRLFRIEND
+        }
+        updatePersonality(next)
+    }
+
+    fun setGirlfriendMode(enabled: Boolean) {
+        updatePersonality(if (enabled) MayraPersonality.GIRLFRIEND else MayraPersonality.FRIENDLY)
     }
 
     fun updateThemeMode(themeMode: MayraThemeMode) {
