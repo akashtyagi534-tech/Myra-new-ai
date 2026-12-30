@@ -20,12 +20,17 @@ private const val GCM_TAG_BITS = 128
 
 private const val PREF_KEY_CIPHERTEXT = "gemini_api_key_ct"
 private const val PREF_KEY_IV = "gemini_api_key_iv"
+private const val PREF_CARTESIA_CT = "cartesia_api_key_ct"
+private const val PREF_CARTESIA_IV = "cartesia_api_key_iv"
 
 class SecureKeyStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     @Volatile
     private var memoryFallbackKey: String? = null
+
+    @Volatile
+    private var memoryCartesiaKey: String? = null
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -99,6 +104,60 @@ class SecureKeyStore(context: Context) {
         prefs.edit()
             .remove(PREF_KEY_CIPHERTEXT)
             .remove(PREF_KEY_IV)
+            .apply()
+    }
+
+    fun saveCartesiaApiKey(rawKey: String): Boolean {
+        val trimmed = sanitizeKey(rawKey)
+        if (trimmed.isEmpty()) {
+            clearCartesiaApiKey()
+            return true
+        }
+        return try {
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            prefs.edit()
+                .putString(PREF_CARTESIA_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(PREF_CARTESIA_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply()
+            memoryCartesiaKey = trimmed
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "AndroidKeyStore unavailable for Cartesia key", e)
+            memoryCartesiaKey = trimmed
+            false
+        }
+    }
+
+    fun readCartesiaApiKey(): String? {
+        memoryCartesiaKey?.let {
+            val clean = sanitizeKey(it)
+            if (clean.isNotBlank()) return clean
+        }
+        val ctBase64 = prefs.getString(PREF_CARTESIA_CT, null) ?: return null
+        val ivBase64 = prefs.getString(PREF_CARTESIA_IV, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
+            val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+            val ct = Base64.decode(ctBase64, Base64.NO_WRAP)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plain = sanitizeKey(String(cipher.doFinal(ct), Charsets.UTF_8))
+            if (plain.isNotEmpty()) {
+                memoryCartesiaKey = plain
+                plain
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearCartesiaApiKey() {
+        memoryCartesiaKey = null
+        prefs.edit()
+            .remove(PREF_CARTESIA_CT)
+            .remove(PREF_CARTESIA_IV)
             .apply()
     }
 

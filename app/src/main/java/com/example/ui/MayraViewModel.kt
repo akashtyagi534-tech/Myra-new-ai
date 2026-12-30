@@ -10,14 +10,17 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.MayraAiRepository
+import com.example.ai.MyraCompanionEngine
 import com.example.ai.MissingApiKeyException
 import com.example.data.ChatHistoryRepository
 import com.example.data.MayraDatabase
 import com.example.data.MayraPreferences
 import com.example.data.MemoryRepository
+import com.example.data.ReminderRepository
 import com.example.data.SecureKeyStore
 import com.example.data.RemoteCatalogManager
 import com.example.model.CatalogSource
+import com.example.model.MessageSource
 import com.example.model.RemoteMarketPlugin
 import com.example.model.RemoteSkillEntry
 import com.example.model.AiBackendMode
@@ -37,6 +40,7 @@ import com.example.voice.HindiSpeechListener
 import com.example.voice.HindiVoiceSpeaker
 import com.example.util.MyraDeviceActions
 import com.example.voice.BargeInMonitor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -56,6 +60,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     private val database = MayraDatabase.getInstance(application)
     private val chatRepository = ChatHistoryRepository(database.chatMessageDao())
     private val memoryRepository = MemoryRepository(database.memoryDao())
+    private val reminderRepository = ReminderRepository(database.reminderDao())
     private val aiRepository = MayraAiRepository(application)
     private val remoteCatalogManager = RemoteCatalogManager(application)
 
@@ -65,15 +70,21 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     private var activeGenerationJob: Job? = null
     private var keyTestJob: Job? = null
     private var voiceLoopRearmJob: Job? = null
+    private var neuralSpeakJob: Job? = null
     private var quietRetryCount = 0
-    private lateinit var bargeInMonitor: BargeInMonitor
+    private val bargeInMonitor: BargeInMonitor = BargeInMonitor(
+        scope = viewModelScope,
+        onBargeInDetected = {
+            viewModelScope.launch { handleBargeInInterrupt() }
+        },
+    )
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val voiceSpeaker = HindiVoiceSpeaker(
         context = application,
         onSpeakingFinished = {
-            if (::bargeInMonitor.isInitialized) bargeInMonitor.stop()
+            bargeInMonitor.stop()
             val shouldContinue = _uiState.value.voiceLoopActive
             _uiState.update { state ->
                 if (state.status == AssistantStatus.SPEAKING) {
@@ -133,20 +144,14 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        bargeInMonitor = BargeInMonitor(
-            scope = viewModelScope,
-            onBargeInDetected = {
-                viewModelScope.launch {
-                    handleBargeInInterrupt()
-                }
-            },
-        )
         val storedKey = secureKeyStore.readGeminiApiKey()
+        val storedCartesia = secureKeyStore.readCartesiaApiKey()
         _uiState.update {
             it.copy(
                 isSpeechAvailable = speechListener.isAvailable,
                 hasGeminiApiKey = !storedKey.isNullOrBlank(),
                 geminiApiKeyMasked = SecureKeyStore.maskKey(storedKey),
+                hasCartesiaApiKey = !storedCartesia.isNullOrBlank(),
                 isOnline = checkCurrentOnline(application),
                 lastCrashLog = com.example.data.CrashLogStore.read(application),
             )
@@ -181,7 +186,8 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                     selectedVoiceName = settings.selectedVoiceName,
                     pitch = settings.voicePitch,
                     rate = settings.speechRate,
-                    softVoice = settings.personality == MayraPersonality.GIRLFRIEND,
+                    softVoice = settings.personality == MayraPersonality.GIRLFRIEND ||
+                        settings.personality == MayraPersonality.CUTE_MAYA,
                 )
             }
         }
@@ -195,6 +201,12 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             memoryRepository.memoriesFlow.collect { memories ->
                 _uiState.update { it.copy(memories = memories) }
+            }
+        }
+
+        viewModelScope.launch {
+            reminderRepository.remindersFlow.collect { reminders ->
+                _uiState.update { it.copy(reminders = reminders) }
             }
         }
 
@@ -323,7 +335,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                 isComposerExpanded = false,
             )
         }
-        speechListener.startListening(_uiState.value.settings.language)
+        speechListener.startListening(_uiState.value.settings.language, _uiState.value.settings.preferOfflineStt)
     }
 
     private suspend fun handleBargeInInterrupt() {
@@ -368,6 +380,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAllActiveMedia() {
         voiceLoopRearmJob?.cancel()
+        neuralSpeakJob?.cancel()
         bargeInMonitor.stop()
         voiceSpeaker.stop()
         speechListener.cancel()
@@ -384,8 +397,13 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onAppBackgrounded() {
+        stopAllActiveMedia()
+    }
+
     fun stopSpeaking() {
         voiceLoopRearmJob?.cancel()
+        neuralSpeakJob?.cancel()
         bargeInMonitor.stop()
         voiceSpeaker.stop()
         _uiState.update {
@@ -394,6 +412,50 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                 activeSpeakingMessageId = null,
                 voiceLoopActive = false,
             )
+        }
+    }
+
+    private fun speakWithOptionalNeural(text: String, utteranceId: String, messageId: Long) {
+        neuralSpeakJob?.cancel()
+        val s = _uiState.value.settings
+        val emotion = MyraCompanionEngine.detectEmotion(text, s.mood)
+        val (effPitch, effRate) = MyraCompanionEngine.resolveProsody(
+            personality = s.personality,
+            basePitch = s.voicePitch,
+            baseRate = s.speechRate,
+            emotion = emotion,
+        )
+        voiceSpeaker.applyVoiceConfiguration(
+            language = s.language,
+            selectedVoiceName = s.selectedVoiceName,
+            pitch = effPitch,
+            rate = effRate,
+            softVoice = false, // already applied via resolveProsody()
+        )
+        _uiState.update {
+            it.copy(status = AssistantStatus.SPEAKING, activeSpeakingMessageId = messageId)
+        }
+        val cartesiaKey = secureKeyStore.readCartesiaApiKey().takeIf {
+            s.cartesiaEnabled && !it.isNullOrBlank() &&
+                s.cartesiaVoiceId.isNotBlank() && _uiState.value.isOnline
+        }
+        if (cartesiaKey != null) {
+            neuralSpeakJob = viewModelScope.launch(Dispatchers.IO) {
+                val played = voiceSpeaker.trySpeakNeuralBlocking(
+                    rawText = text,
+                    utteranceId = utteranceId,
+                    apiKey = cartesiaKey,
+                    voiceId = s.cartesiaVoiceId,
+                )
+                if (!played) {
+                    voiceSpeaker.speak(text, utteranceId = utteranceId)
+                }
+            }
+        } else {
+            voiceSpeaker.speak(text, utteranceId = utteranceId)
+        }
+        if (_uiState.value.voiceLoopActive) {
+            bargeInMonitor.start()
         }
     }
 
@@ -408,35 +470,17 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun speakMessage(message: ChatMessage) {
         speechListener.cancel()
-        val s = _uiState.value.settings
-        voiceSpeaker.applyVoiceConfiguration(
-            language = s.language,
-            selectedVoiceName = s.selectedVoiceName,
-            pitch = s.voicePitch,
-            rate = s.speechRate,
-            softVoice = s.personality == MayraPersonality.GIRLFRIEND,
-        )
-        _uiState.update {
-            it.copy(
-                status = AssistantStatus.SPEAKING,
-                activeSpeakingMessageId = message.id,
-            )
-        }
-        voiceSpeaker.speak(message.text, utteranceId = "msg_${message.id}")
+        speakWithOptionalNeural(message.text, utteranceId = "msg_${message.id}", messageId = message.id)
     }
 
     fun testMayraVoice() {
         speechListener.cancel()
         val s = _uiState.value.settings
-        voiceSpeaker.applyVoiceConfiguration(
-            language = s.language,
-            selectedVoiceName = s.selectedVoiceName,
-            pitch = s.voicePitch,
-            rate = s.speechRate,
-            softVoice = s.personality == MayraPersonality.GIRLFRIEND,
+        speakWithOptionalNeural(
+            text = sampleGreetingFor(s.language, s.personality),
+            utteranceId = "voice_test",
+            messageId = -99L,
         )
-        _uiState.update { it.copy(status = AssistantStatus.SPEAKING, activeSpeakingMessageId = -99L) }
-        voiceSpeaker.speak(sampleGreetingFor(s.language, s.personality), utteranceId = "voice_test")
     }
 
     fun submitComposerText() {
@@ -483,58 +527,89 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (recordUserMessage) {
-                chatRepository.addMessage(MessageRole.USER, prompt)
+                chatRepository.addMessage(MessageRole.USER, prompt, MessageSource.SYSTEM)
             }
 
             try {
-                val deviceReply = MyraDeviceActions.tryHandleCommand(
+                // Step 1: ALWAYS run Zero-LLM Offline-First Action Engine first!
+                val offlineResult = MyraDeviceActions.tryExecuteOffline(
                     context = getApplication(),
                     rawText = prompt,
-                    isGfMode = currentSettings.personality == MayraPersonality.GIRLFRIEND,
-                )
-                val reply = if (deviceReply != null) {
-                    deviceReply
-                } else {
-                    aiRepository.sendMessageStream(
-                    aiMode = currentSettings.aiMode,
-                    apiKey = apiKey,
-                    modelName = currentSettings.geminiModel,
-                    userMessage = prompt,
-                    history = historySnapshot,
-                    language = currentSettings.language,
                     personality = currentSettings.personality,
-                    mood = currentSettings.mood,
                     userName = currentSettings.userName,
-                    conciseVoiceMode = currentSettings.conciseVoiceMode,
-                    memories = memoriesSnapshot,
-                    remoteSkillsAddendum = remoteAddendum,
-                    onPartialReply = { partial ->
-                        _uiState.update { it.copy(streamingReply = partial) }
-                    },
+                    nickname = currentSettings.nickname,
+                    memories = stateSnapshot.memories,
+                    reminders = stateSnapshot.reminders,
+                    installedSkills = stateSnapshot.remoteStore.installedSkills,
+                    pendingAction = stateSnapshot.pendingAction,
+                    onSaveMemory = { fact -> memoryRepository.addMemory(fact) },
+                    onAddReminder = { title, triggerMs -> reminderRepository.addReminder(title, triggerMs) },
+                    onCompleteReminder = { id -> reminderRepository.markCompleted(id) },
                 )
+
+                val reply: String
+                val source: MessageSource
+                val stopLoopAfterSpeak: Boolean
+
+                if (offlineResult != null) {
+                    reply = offlineResult.reply
+                    source = MessageSource.OFFLINE
+                    stopLoopAfterSpeak = offlineResult.shouldStopListening
+                    _uiState.update { state ->
+                        state.copy(
+                            pendingAction = when {
+                                offlineResult.newPendingAction != null -> offlineResult.newPendingAction
+                                offlineResult.clearPendingAction -> null
+                                else -> state.pendingAction
+                            },
+                            voiceLoopActive = if (stopLoopAfterSpeak) false else state.voiceLoopActive,
+                        )
+                    }
+                } else if (!stateSnapshot.isOnline) {
+                    reply = MyraCompanionEngine.offlineFallbackReply(
+                        language = currentSettings.language,
+                        personality = currentSettings.personality,
+                        userName = currentSettings.userName,
+                    )
+                    source = MessageSource.OFFLINE
+                    stopLoopAfterSpeak = false
+                } else {
+                    reply = aiRepository.sendMessageStream(
+                        aiMode = currentSettings.aiMode,
+                        apiKey = apiKey,
+                        modelName = currentSettings.geminiModel,
+                        userMessage = prompt,
+                        history = historySnapshot,
+                        language = currentSettings.language,
+                        personality = currentSettings.personality,
+                        mood = currentSettings.mood,
+                        userName = currentSettings.userName,
+                        nickname = currentSettings.nickname,
+                        conciseVoiceMode = currentSettings.conciseVoiceMode,
+                        memories = memoriesSnapshot,
+                        remoteSkillsAddendum = remoteAddendum,
+                        onPartialReply = { partial ->
+                            _uiState.update { it.copy(streamingReply = partial) }
+                        },
+                    )
+                    source = MessageSource.CLOUD
+                    stopLoopAfterSpeak = false
                 }
 
-                val savedId = chatRepository.addMessage(MessageRole.MAYRA, reply)
+                val savedId = chatRepository.addMessage(MessageRole.MAYRA, reply, source)
                 _uiState.update {
                     it.copy(
                         streamingReply = "",
                         liveTranscript = "",
                         lastFailedPrompt = null,
                         errorMessage = null,
+                        lastResponseSource = source,
                     )
                 }
 
                 if (_uiState.value.settings.autoSpeak) {
-                    _uiState.update {
-                        it.copy(
-                            status = AssistantStatus.SPEAKING,
-                            activeSpeakingMessageId = savedId,
-                        )
-                    }
-                    voiceSpeaker.speak(reply, utteranceId = "msg_$savedId")
-                    if (_uiState.value.voiceLoopActive) {
-                        bargeInMonitor.start()
-                    }
+                    speakWithOptionalNeural(reply, utteranceId = "msg_$savedId", messageId = savedId)
+                    if (stopLoopAfterSpeak) bargeInMonitor.stop()
                 } else {
                     _uiState.update { it.copy(status = AssistantStatus.IDLE) }
                 }
@@ -710,6 +785,41 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateUserName(name: String) {
         viewModelScope.launch { preferences.updateUserName(name) }
+    }
+
+    fun updateNickname(nickname: String) {
+        viewModelScope.launch { preferences.updateNickname(nickname) }
+    }
+
+    fun updatePreferOfflineStt(prefer: Boolean) {
+        viewModelScope.launch { preferences.updatePreferOfflineStt(prefer) }
+    }
+
+    fun updateCartesiaEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.updateCartesiaEnabled(enabled) }
+    }
+
+    fun updateCartesiaVoiceId(voiceId: String) {
+        viewModelScope.launch { preferences.updateCartesiaVoiceId(voiceId) }
+    }
+
+    fun saveCartesiaApiKey(rawKey: String) {
+        val trimmed = SecureKeyStore.sanitizeKey(rawKey)
+        secureKeyStore.saveCartesiaApiKey(trimmed)
+        _uiState.update { it.copy(hasCartesiaApiKey = trimmed.isNotEmpty()) }
+    }
+
+    fun clearCartesiaApiKey() {
+        secureKeyStore.clearCartesiaApiKey()
+        _uiState.update { it.copy(hasCartesiaApiKey = false) }
+    }
+
+    fun completeReminder(id: Long) {
+        viewModelScope.launch { reminderRepository.markCompleted(id) }
+    }
+
+    fun deleteReminder(id: Long) {
+        viewModelScope.launch { reminderRepository.deleteReminder(id) }
     }
 
     fun updateMood(mood: MayraMood) {
@@ -971,7 +1081,8 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         voiceLoopRearmJob?.cancel()
-        if (::bargeInMonitor.isInitialized) bargeInMonitor.stop()
+        neuralSpeakJob?.cancel()
+        bargeInMonitor.stop()
         activeGenerationJob?.cancel()
         keyTestJob?.cancel()
         try {

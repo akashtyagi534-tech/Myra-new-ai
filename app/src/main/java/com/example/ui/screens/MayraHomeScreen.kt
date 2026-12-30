@@ -142,10 +142,10 @@ fun MayraHomeScreen(
         GEMINI_MODEL_OPTIONS.find { it.id == settings.geminiModel }?.label ?: settings.geminiModel
     }
 
-    val previewMessages = remember(uiState.messages, settings.userName, isGirlfriendMode) {
+    val previewMessages = remember(uiState.messages, settings.userName, settings.personality) {
         if (uiState.messages.isNotEmpty()) {
             uiState.messages.takeLast(3)
-        } else if (isGirlfriendMode) {
+        } else if (settings.personality == MayraPersonality.GIRLFRIEND) {
             listOf(
                 ChatMessage(
                     id = -1L,
@@ -163,6 +163,24 @@ fun MayraHomeScreen(
                     text = "Aww shona, idhar aao na... Main hoon tumhare saath! Thoda paani piyo aur relax karo, mera bachha. Bolo, aaj kya hua? Main soft awaaz mein sun rahi hoon jaanu 💕",
                 ),
             )
+        } else if (settings.personality == MayraPersonality.CUTE_MAYA) {
+            listOf(
+                ChatMessage(
+                    id = -1L,
+                    role = MessageRole.MAYRA,
+                    text = "Arre suno ${settings.userName}! Main Myra hoon, Cute Maya mode mein. Aaj kya karna hai?",
+                ),
+                ChatMessage(
+                    id = -2L,
+                    role = MessageRole.USER,
+                    text = "Torch on kar do bina internet",
+                ),
+                ChatMessage(
+                    id = -3L,
+                    role = MessageRole.MAYRA,
+                    text = "Accha ji! Torch, battery, volume, apps aur reminders sab offline turant chalte hain — zero API call! 😊",
+                ),
+            )
         } else {
             listOf(
                 ChatMessage(
@@ -178,7 +196,7 @@ fun MayraHomeScreen(
                 ChatMessage(
                     id = -3L,
                     role = MessageRole.MAYRA,
-                    text = "Zaroor! Myra aapko batati hoon — Main ek smart AI companion hoon, jo aapke saath har waqt rahegi. Sawalon ka jawab doongi, kaam karungi, aur entertain bhi karungi 😊",
+                    text = "Zaroor! Main MYRA hoon — aapki offline-first AI assistant. Torch, battery, apps, reminders aur notes bina internet ke chalte hain, aur complex questions Cloud AI handle karta hai.",
                 ),
             )
         }
@@ -433,6 +451,25 @@ private fun LandscapeReferenceLayout(
                 Spacer(modifier = Modifier.width(8.dp))
                 LanguageMiniChip(languageShort = settings.language.shortLabel, onClick = onCycleLanguage)
                 Spacer(modifier = Modifier.width(8.dp))
+                if (uiState.lastResponseSource != null) {
+                    val isOff = uiState.lastResponseSource == com.example.model.MessageSource.OFFLINE
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isOff) Color(0xFF064E3B).copy(alpha = 0.85f) else ElectricViolet.copy(alpha = 0.32f),
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (isOff) Color(0xFF34D399) else ElectricViolet.copy(alpha = 0.72f),
+                        ),
+                    ) {
+                        Text(
+                            text = if (isOff) "⚡ Offline" else "☁️ Cloud",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                            color = if (isOff) Color(0xFF6EE7B7) else IceWhiteText,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 OnlineStatusPill(
                     isOnline = uiState.isOnline,
                     hasApiKey = uiState.hasGeminiApiKey,

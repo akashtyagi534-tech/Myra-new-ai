@@ -96,6 +96,12 @@ fun SettingsSheet(
     onAiModeSelected: (AiBackendMode) -> Unit,
     onGeminiModelChanged: (String) -> Unit,
     onUserNameChanged: (String) -> Unit,
+    onNicknameChanged: (String) -> Unit,
+    onPreferOfflineSttChanged: (Boolean) -> Unit,
+    onCartesiaEnabledChanged: (Boolean) -> Unit,
+    onCartesiaVoiceIdChanged: (String) -> Unit,
+    onSaveCartesiaApiKey: (String) -> Unit,
+    onClearCartesiaApiKey: () -> Unit,
     onLanguageSelected: (MayraLanguage) -> Unit,
     onPersonalitySelected: (MayraPersonality) -> Unit,
     onThemeSelected: (MayraThemeMode) -> Unit,
@@ -115,6 +121,9 @@ fun SettingsSheet(
     var showKeyText by remember { mutableStateOf(false) }
     var modelDraft by remember { mutableStateOf(settings.geminiModel) }
     var nameDraft by remember { mutableStateOf(settings.userName) }
+    var nicknameDraft by remember { mutableStateOf(settings.nickname) }
+    var cartesiaKeyDraft by remember { mutableStateOf("") }
+    var cartesiaVoiceDraft by remember { mutableStateOf(settings.cartesiaVoiceId) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -439,6 +448,27 @@ fun SettingsSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+            SectionTitle("Custom Nickname (Optional)")
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = nicknameDraft,
+                onValueChange = {
+                    nicknameDraft = it
+                    onNicknameChanged(it)
+                },
+                singleLine = true,
+                placeholder = { Text("Jaise: babu, shona, jaanu, champ") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ElectricViolet,
+                    unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.45f),
+                    focusedTextColor = IceWhiteText,
+                    unfocusedTextColor = IceWhiteText,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             Spacer(modifier = Modifier.height(18.dp))
 
             // Language selection
@@ -615,6 +645,123 @@ fun SettingsSheet(
                     onCheckedChange = onAutoSpeakChanged,
                     modifier = Modifier.testTag("autospeak_switch"),
                 )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Prefer offline speech recognition",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IceWhiteText,
+                    )
+                    Text(
+                        text = "Device par offline Hindi/EN model installed ho to bina net mic sunega",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistBlueText,
+                    )
+                }
+                Switch(
+                    checked = settings.preferOfflineStt,
+                    onCheckedChange = onPreferOfflineSttChanged,
+                    modifier = Modifier.testTag("offline_stt_switch"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = CyberGlassCard.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Neural Voice (Cartesia BYOK · Optional)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = IceWhiteText,
+                            )
+                            Text(
+                                text = if (uiState.hasCartesiaApiKey) "Key saved · Offline fallback auto-active"
+                                else "Key na ho ya offline ho to auto female Android TTS chalegi",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistBlueText,
+                            )
+                        }
+                        Switch(
+                            checked = settings.cartesiaEnabled,
+                            onCheckedChange = onCartesiaEnabledChanged,
+                        )
+                    }
+                    OutlinedTextField(
+                        value = cartesiaKeyDraft,
+                        onValueChange = { cartesiaKeyDraft = it },
+                        label = { Text(if (uiState.hasCartesiaApiKey) "Replace Cartesia API key" else "Cartesia API key (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricViolet,
+                            unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.4f),
+                            focusedTextColor = IceWhiteText,
+                            unfocusedTextColor = IceWhiteText,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = cartesiaVoiceDraft,
+                        onValueChange = {
+                            cartesiaVoiceDraft = it
+                            onCartesiaVoiceIdChanged(it)
+                        },
+                        label = { Text("Cartesia Voice ID") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ElectricViolet,
+                            unfocusedBorderColor = CyberBorderGlow.copy(alpha = 0.4f),
+                            focusedTextColor = IceWhiteText,
+                            unfocusedTextColor = IceWhiteText,
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                if (cartesiaKeyDraft.isNotBlank()) {
+                                    onSaveCartesiaApiKey(cartesiaKeyDraft)
+                                    cartesiaKeyDraft = ""
+                                }
+                            },
+                            enabled = cartesiaKeyDraft.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Save Voice Key", fontSize = 12.sp)
+                        }
+                        if (uiState.hasCartesiaApiKey) {
+                            OutlinedButton(
+                                onClick = {
+                                    cartesiaKeyDraft = ""
+                                    onClearCartesiaApiKey()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Clear", color = SoftErrorCyber, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

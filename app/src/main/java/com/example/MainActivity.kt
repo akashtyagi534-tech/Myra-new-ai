@@ -17,12 +17,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppScreen
@@ -66,6 +70,17 @@ private fun MayraAppRoot(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.onAppBackgrounded()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -165,6 +180,12 @@ private fun MayraAppRoot(
                     onAiModeSelected = viewModel::updateAiMode,
                     onGeminiModelChanged = viewModel::updateGeminiModel,
                     onUserNameChanged = viewModel::updateUserName,
+                    onNicknameChanged = viewModel::updateNickname,
+                    onPreferOfflineSttChanged = viewModel::updatePreferOfflineStt,
+                    onCartesiaEnabledChanged = viewModel::updateCartesiaEnabled,
+                    onCartesiaVoiceIdChanged = viewModel::updateCartesiaVoiceId,
+                    onSaveCartesiaApiKey = viewModel::saveCartesiaApiKey,
+                    onClearCartesiaApiKey = viewModel::clearCartesiaApiKey,
                     onLanguageSelected = viewModel::updateLanguage,
                     onPersonalitySelected = viewModel::updatePersonality,
                     onThemeSelected = viewModel::updateThemeMode,

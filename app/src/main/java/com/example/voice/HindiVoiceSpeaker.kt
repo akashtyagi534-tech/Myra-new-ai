@@ -2,6 +2,9 @@ package com.example.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -21,13 +24,60 @@ class HindiVoiceSpeaker(
     private val onSpeakingFinished: () -> Unit = {},
 ) : TextToSpeech.OnInitListener {
 
-    private var tts: TextToSpeech? = TextToSpeech(context.applicationContext, this)
+    private val appContext = context.applicationContext
+    private var tts: TextToSpeech? = TextToSpeech(appContext, this)
+    private val cartesiaClient = CartesiaTtsClient(appContext)
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
     private var currentPitch: Float = 1.12f
     private var currentRate: Float = 0.86f
     private var currentSoftVolume: Float = 0.92f
+    private var currentSoftVoice: Boolean = true
     private var preferredVoiceName: String = ""
-    private var currentLanguage: MayraLanguage = MayraLanguage.HINDI
+    private var currentLanguage: MayraLanguage = MayraLanguage.HINGLISH
     private var deviceVoices: List<Voice> = emptyList()
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+            stop()
+        }
+    }
+
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build()
+                    .also { focusRequest = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusListener)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private val _isReady = MutableStateFlow(false)
     val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
@@ -65,6 +115,7 @@ class HindiVoiceSpeaker(
             }
 
             override fun onDone(utteranceId: String?) {
+                abandonAudioFocus()
                 _isSpeaking.value = false
                 _activeUtteranceId.value = null
                 onSpeakingFinished()
@@ -72,6 +123,7 @@ class HindiVoiceSpeaker(
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                abandonAudioFocus()
                 _isSpeaking.value = false
                 _activeUtteranceId.value = null
                 onSpeakingFinished()
@@ -79,12 +131,14 @@ class HindiVoiceSpeaker(
 
             override fun onError(utteranceId: String?, errorCode: Int) {
                 Log.e(TAG, "TTS playback error code=$errorCode for id=$utteranceId")
+                abandonAudioFocus()
                 _isSpeaking.value = false
                 _activeUtteranceId.value = null
                 onSpeakingFinished()
             }
 
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                if (!interrupted) abandonAudioFocus()
                 _isSpeaking.value = false
                 _activeUtteranceId.value = null
             }
@@ -92,7 +146,7 @@ class HindiVoiceSpeaker(
 
         deviceVoices = engine.voices?.toList().orEmpty()
         refreshVoiceOptions()
-        applyVoiceConfiguration(currentLanguage, preferredVoiceName, currentPitch, currentRate)
+        applyVoiceConfiguration(currentLanguage, preferredVoiceName, currentPitch, currentRate, currentSoftVoice)
         _isReady.value = true
     }
 
@@ -188,7 +242,8 @@ class HindiVoiceSpeaker(
     ) {
         currentLanguage = language
         preferredVoiceName = selectedVoiceName
-        // Gently soften cadence, warm pitch, and lower harshness in Girlfriend Mode
+        currentSoftVoice = softVoice
+        // Gently soften cadence, warm pitch, and lower harshness in Girlfriend / Cute Maya Mode
         val effectivePitch = if (softVoice) pitch * 1.07f else pitch
         val effectiveRate = if (softVoice) rate * 0.88f else rate
         currentPitch = effectivePitch.coerceIn(0.85f, 1.25f)
@@ -255,17 +310,58 @@ class HindiVoiceSpeaker(
         }
     }
 
+    /** Blocking IO helper to try Cartesia neural voice first; returns false to fall back to offline Android TTS. */
+    fun trySpeakNeuralBlocking(
+        rawText: String,
+        utteranceId: String,
+        apiKey: String,
+        voiceId: String,
+    ): Boolean {
+        val cleaned = SpeechTextNormalizer.normalize(rawText, allowNonverbalTags = false, expandNumbers = true)
+        if (cleaned.isBlank()) return true
+        val localeTag = SpeechTextNormalizer.detectLocaleTag(cleaned, currentLanguage)
+        requestAudioFocus()
+        val ok = cartesiaClient.trySynthesizeAndPlay(
+            text = cleaned,
+            apiKey = apiKey,
+            voiceId = voiceId,
+            languageCode = localeTag,
+            onStarted = {
+                _isSpeaking.value = true
+                _activeUtteranceId.value = utteranceId
+            },
+            onFinished = {
+                abandonAudioFocus()
+                _isSpeaking.value = false
+                _activeUtteranceId.value = null
+                onSpeakingFinished()
+            },
+        )
+        if (!ok) abandonAudioFocus()
+        return ok
+    }
+
     fun speak(rawText: String, utteranceId: String = "mayra_${System.currentTimeMillis()}") {
+        cartesiaClient.stop()
         val engine = tts ?: return
         if (!_isReady.value) {
             Log.w(TAG, "TTS not ready yet")
             return
         }
 
-        val cleaned = sanitizeForSpeech(rawText)
+        val cleaned = SpeechTextNormalizer.normalize(rawText, allowNonverbalTags = false, expandNumbers = true)
         if (cleaned.isBlank()) return
 
         try {
+            requestAudioFocus()
+            // Switch locale dynamically per reply when no explicit voice was forced
+            if (preferredVoiceName.isBlank()) {
+                val detectedTag = SpeechTextNormalizer.detectLocaleTag(cleaned, currentLanguage)
+                try {
+                    engine.language = Locale.forLanguageTag(detectedTag)
+                } catch (_: Exception) {
+                }
+            }
             engine.setPitch(currentPitch)
             engine.setSpeechRate(currentRate)
 
@@ -278,6 +374,7 @@ class HindiVoiceSpeaker(
             engine.speak(cleaned, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         } catch (e: Exception) {
             Log.e(TAG, "TTS speak failed safely", e)
+            abandonAudioFocus()
             _isSpeaking.value = false
             _activeUtteranceId.value = null
             onSpeakingFinished()
@@ -285,39 +382,31 @@ class HindiVoiceSpeaker(
     }
 
     fun stop() {
+        cartesiaClient.stop()
         try {
             tts?.stop()
         } catch (e: Exception) {
             Log.w(TAG, "Error stopping TTS", e)
         } finally {
+            abandonAudioFocus()
             _isSpeaking.value = false
             _activeUtteranceId.value = null
         }
     }
 
     fun shutdown() {
+        cartesiaClient.stop()
         try {
             tts?.stop()
             tts?.shutdown()
         } catch (e: Exception) {
             Log.w(TAG, "Error shutting down TTS", e)
         } finally {
+            abandonAudioFocus()
             tts = null
             _isReady.value = false
             _isSpeaking.value = false
             _activeUtteranceId.value = null
         }
-    }
-
-    private fun sanitizeForSpeech(text: String): String {
-        return text
-            .replace(Regex("```[\\s\\S]*?```"), " मैंने कोड स्क्रीन पर लिख दिया है। ")
-            .replace(Regex("\\*\\*|__|`|~~"), "")
-            .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
-            .replace(Regex("^\\s*[-*•]\\s+", RegexOption.MULTILINE), "")
-            .replace(Regex("https?://\\S+"), "")
-            .replace(Regex("[*_<>\\[\\]{}|]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
     }
 }

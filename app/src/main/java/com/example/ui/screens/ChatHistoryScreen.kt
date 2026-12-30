@@ -70,8 +70,10 @@ import com.example.R
 import com.example.model.AssistantStatus
 import com.example.model.ChatMessage
 import com.example.model.MayraLanguage
+import com.example.model.MayraPersonality
 import com.example.model.MayraUiState
 import com.example.model.MessageRole
+import com.example.model.MessageSource
 import com.example.ui.components.CompanionAvatarCircle
 import com.example.ui.components.UserAvatarCircle
 import com.example.ui.theme.CyberBorderGlow
@@ -215,14 +217,16 @@ fun ChatHistoryScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = IceWhiteText,
                         )
+                        val modeTag = when (uiState.settings.personality) {
+                            MayraPersonality.GIRLFRIEND -> "Girlfriend Mode 💖 · Soft Voice"
+                            MayraPersonality.CUTE_MAYA -> "Cute Maya ✨ · Soft Voice"
+                            MayraPersonality.PROFESSIONAL -> "Assistant 💼 · Pro Mode"
+                            else -> "${uiState.settings.mood.emoji} ${uiState.settings.mood.label}"
+                        }
                         Text(
-                            text = if (uiState.settings.personality == com.example.model.MayraPersonality.GIRLFRIEND) {
-                                "${language.shortLabel} · Girlfriend Mode 💖 · Soft Voice"
-                            } else {
-                                "${language.shortLabel} · ${uiState.settings.mood.emoji} ${uiState.settings.mood.label}"
-                            },
+                            text = "${language.shortLabel} · $modeTag",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (uiState.settings.personality == com.example.model.MayraPersonality.GIRLFRIEND) {
+                            color = if (uiState.settings.personality == MayraPersonality.GIRLFRIEND) {
                                 Color(0xFFF472B6)
                             } else {
                                 ElectricCyan
@@ -306,6 +310,24 @@ fun ChatHistoryScreen(
                             StreamingMayraBubble(text = uiState.streamingReply)
                         }
                     }
+                }
+            }
+
+            if (uiState.pendingAction != null) {
+                Surface(
+                    color = Color(0xFF1F2A56).copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "Draft pending: ${uiState.pendingAction.summary} · Bolo 'haan bhej do' ya 'cancel'.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IceWhiteText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
 
@@ -474,6 +496,23 @@ private fun ChatBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    val isOffline = message.source == MessageSource.OFFLINE
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isOffline) Color(0xFF064E3B).copy(alpha = 0.85f) else ElectricViolet.copy(alpha = 0.28f),
+                        border = BorderStroke(
+                            width = 0.8.dp,
+                            color = if (isOffline) Color(0xFF34D399) else ElectricViolet.copy(alpha = 0.7f),
+                        ),
+                    ) {
+                        Text(
+                            text = if (isOffline) "⚡ Offline" else "☁️ Cloud",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (isOffline) Color(0xFF6EE7B7) else IceWhiteText,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     IconButton(
                         onClick = onPlayToggle,
                         modifier = Modifier.size(34.dp),

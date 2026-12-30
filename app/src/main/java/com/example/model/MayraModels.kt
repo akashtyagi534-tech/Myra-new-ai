@@ -56,6 +56,16 @@ enum class MayraPersonality(
         subtitleHindi = "जानू, बाबू, शोना, मेरा बच्चा · सॉफ्ट आवाज़",
         subtitleEnglish = "Sweet, caring GF vibe · soft voice",
     ),
+    CUTE_MAYA(
+        displayLabel = "Cute Maya ✨",
+        subtitleHindi = "मीठी, चुलबुली · देसी हिंदी अंदाज़",
+        subtitleEnglish = "Sweet, bubbly Maya-style companion",
+    ),
+    PROFESSIONAL(
+        displayLabel = "Assistant 💼",
+        subtitleHindi = "साफ़, प्रोफेशनल · बिना फ़्लर्टिंग",
+        subtitleEnglish = "Crisp, polite professional assistant",
+    ),
 }
 
 fun sampleGreetingFor(language: MayraLanguage, personality: MayraPersonality): String {
@@ -67,6 +77,26 @@ fun sampleGreetingFor(language: MayraLanguage, personality: MayraPersonality): S
                 "Hey jaanu! Main tumhari Myra hoon, mera bachha. Aaj kaisa raha tumhara din babu? Aao, thodi pyari baatein karte hain shona."
             MayraLanguage.ENGLISH ->
                 "Hey jaanu! I'm your Myra, mera bachha. How was your day today, babu? Tell me everything, shona, I'm right here listening softly."
+        }
+    }
+    if (personality == MayraPersonality.CUTE_MAYA) {
+        return when (language) {
+            MayraLanguage.HINDI ->
+                "अरे सुनो! मैं मायरा हूँ, तुम्हारी क्यूट और चुलबुली साथी। अच्छा जी, बताओ आज क्या मस्ती या काम करना है?"
+            MayraLanguage.HINGLISH ->
+                "Arre suno! Main Myra hoon, tumhari cute aur bubbly companion. Accha ji, batao aaj kya karna hai?"
+            MayraLanguage.ENGLISH ->
+                "Heyy! I'm Myra, your sweet and bubbly companion. Tell me, what fun thing are we doing today?"
+        }
+    }
+    if (personality == MayraPersonality.PROFESSIONAL) {
+        return when (language) {
+            MayraLanguage.HINDI ->
+                "नमस्ते! मैं मायरा हूँ, आपकी असिस्टेंट। बताइए, आज मैं आपकी क्या सहायता कर सकती हूँ?"
+            MayraLanguage.HINGLISH ->
+                "Namaste! Main Myra hoon, aapki AI assistant. Bataiye, aaj kya kaam karna hai?"
+            MayraLanguage.ENGLISH ->
+                "Hello! I am Myra, your AI assistant. How can I help you today?"
         }
     }
     return language.sampleGreeting
@@ -180,11 +210,18 @@ data class VoiceOption(
     val isNetwork: Boolean,
 )
 
+enum class MessageSource {
+    OFFLINE,
+    CLOUD,
+    SYSTEM,
+}
+
 data class ChatMessage(
     val id: Long = 0L,
     val role: MessageRole,
     val text: String,
     val timestampMillis: Long = System.currentTimeMillis(),
+    val source: MessageSource = MessageSource.CLOUD,
 )
 
 enum class MessageRole {
@@ -196,6 +233,21 @@ data class MemoryItem(
     val id: Long = 0L,
     val fact: String,
     val createdAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class ReminderItem(
+    val id: Long = 0L,
+    val title: String,
+    val triggerAtMillis: Long,
+    val completed: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class PendingActionDraft(
+    val type: String,
+    val recipient: String,
+    val message: String,
+    val summary: String,
 )
 
 data class MayraSkill(
@@ -276,12 +328,16 @@ data class MayraSettings(
     val aiMode: AiBackendMode = AiBackendMode.GEMINI_BYOK,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val userName: String = "Akash",
+    val nickname: String = "",
     val mood: MayraMood = MayraMood.HAPPY,
     val showFeaturesCard: Boolean = true,
     val conciseVoiceMode: Boolean = false,
     val memoryRecallEnabled: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
     val onboardingCompleted: Boolean = false,
+    val preferOfflineStt: Boolean = false,
+    val cartesiaEnabled: Boolean = false,
+    val cartesiaVoiceId: String = "",
 )
 
 data class StarterPrompt(
@@ -323,6 +379,9 @@ data class MayraUiState(
     val status: AssistantStatus = AssistantStatus.IDLE,
     val messages: List<ChatMessage> = emptyList(),
     val memories: List<MemoryItem> = emptyList(),
+    val reminders: List<ReminderItem> = emptyList(),
+    val pendingAction: PendingActionDraft? = null,
+    val lastResponseSource: MessageSource? = null,
     val streamingReply: String = "",
     val liveTranscript: String = "",
     val audioLevel: Float = 0f,
@@ -340,6 +399,7 @@ data class MayraUiState(
     val isOnline: Boolean = true,
     val hasGeminiApiKey: Boolean = false,
     val geminiApiKeyMasked: String = "",
+    val hasCartesiaApiKey: Boolean = false,
     val apiKeyTestStatus: ApiKeyTestStatus = ApiKeyTestStatus.Idle,
     val composerText: String = "",
     val lastFailedPrompt: String? = null,

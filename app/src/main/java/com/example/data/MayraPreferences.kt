@@ -36,12 +36,16 @@ class MayraPreferences(private val context: Context) {
         val AI_MODE = stringPreferencesKey("ai_mode")
         val GEMINI_MODEL = stringPreferencesKey("gemini_model")
         val USER_NAME = stringPreferencesKey("user_name")
+        val NICKNAME = stringPreferencesKey("nickname")
         val MOOD = stringPreferencesKey("mood")
         val SHOW_FEATURES_CARD = booleanPreferencesKey("show_features_card")
         val CONCISE_VOICE_MODE = booleanPreferencesKey("concise_voice_mode")
         val MEMORY_RECALL_ENABLED = booleanPreferencesKey("memory_recall_enabled")
         val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val PREFER_OFFLINE_STT = booleanPreferencesKey("prefer_offline_stt")
+        val CARTESIA_ENABLED = booleanPreferencesKey("cartesia_enabled")
+        val CARTESIA_VOICE_ID = stringPreferencesKey("cartesia_voice_id")
     }
 
     val settingsFlow: Flow<MayraSettings> = context.mayraDataStore.data
@@ -74,6 +78,7 @@ class MayraPreferences(private val context: Context) {
                     .ifEmpty { DEFAULT_GEMINI_MODEL },
                 userName = prefs[Keys.USER_NAME]?.trim().orEmpty()
                     .ifEmpty { "Akash" },
+                nickname = prefs[Keys.NICKNAME]?.trim().orEmpty().take(24),
                 mood = prefs[Keys.MOOD]
                     ?.let { name -> MayraMood.entries.find { it.name == name } }
                     ?: MayraMood.HAPPY,
@@ -82,6 +87,9 @@ class MayraPreferences(private val context: Context) {
                 memoryRecallEnabled = prefs[Keys.MEMORY_RECALL_ENABLED] ?: true,
                 hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED] ?: true,
                 onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+                preferOfflineStt = prefs[Keys.PREFER_OFFLINE_STT] ?: false,
+                cartesiaEnabled = prefs[Keys.CARTESIA_ENABLED] ?: false,
+                cartesiaVoiceId = prefs[Keys.CARTESIA_VOICE_ID]?.trim().orEmpty(),
             )
         }
 
@@ -149,5 +157,21 @@ class MayraPreferences(private val context: Context) {
 
     suspend fun updateOnboardingCompleted(completed: Boolean) {
         context.mayraDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun updateNickname(nickname: String) {
+        context.mayraDataStore.edit { it[Keys.NICKNAME] = nickname.trim().take(24) }
+    }
+
+    suspend fun updatePreferOfflineStt(prefer: Boolean) {
+        context.mayraDataStore.edit { it[Keys.PREFER_OFFLINE_STT] = prefer }
+    }
+
+    suspend fun updateCartesiaEnabled(enabled: Boolean) {
+        context.mayraDataStore.edit { it[Keys.CARTESIA_ENABLED] = enabled }
+    }
+
+    suspend fun updateCartesiaVoiceId(voiceId: String) {
+        context.mayraDataStore.edit { it[Keys.CARTESIA_VOICE_ID] = voiceId.trim().take(128) }
     }
 }

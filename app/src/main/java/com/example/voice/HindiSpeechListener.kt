@@ -101,7 +101,7 @@ class HindiSpeechListener(
         return speechRecognizer
     }
 
-    fun startListening(language: MayraLanguage) {
+    fun startListening(language: MayraLanguage, preferOffline: Boolean = false) {
         val recognizer = ensureRecognizer()
         if (recognizer == null) {
             onError("इस डिवाइस पर वॉइस रिकग्निशन उपलब्ध नहीं है। आप टाइप करके बात कर सकते हैं।")
@@ -116,6 +116,7 @@ class HindiSpeechListener(
             val localeTag = language.speechLocaleTag
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, localeTag)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(

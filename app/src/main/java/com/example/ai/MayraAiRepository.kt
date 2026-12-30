@@ -99,70 +99,21 @@ class MayraAiRepository(private val appContext: Context) {
         conciseVoiceMode: Boolean,
         memories: List<MemoryItem>,
         remoteSkillsAddendum: String = "",
-    ): String {
-        val languageDirective = when (language) {
-            MayraLanguage.HINDI ->
-                "Always reply in natural, warm, conversational Hindi written in Devanagari script (हिंदी), so text-to-speech pronounces every word beautifully. Common tech words like AI, Wi-Fi, app can stay simple."
-            MayraLanguage.HINGLISH ->
-                "Reply in friendly natural Hinglish using clean Roman script (easy to read and speak, like: 'Zaroor! Main Myra hoon, aapki smart AI companion...'). Keep sentences smooth and warm."
-            MayraLanguage.ENGLISH ->
-                "Always reply in clear, warm, natural Indian-friendly English."
-        }
-
-        val personalityDirective = when (personality) {
-            MayraPersonality.FRIENDLY ->
-                "Your vibe is warm, cheerful, caring, playful, and genuinely friendly — like a super smart best friend who always makes the user smile. Use Hindi feminine grammar for yourself ('main batati hoon', 'kar sakti hoon', 'sun rahi hoon' / 'मैं समझ गई')."
-            MayraPersonality.SMART_TUTOR ->
-                "Your vibe is an encouraging, brilliant teacher who explains complex science, coding, history, math, and life topics using crystal-clear everyday analogies. Use feminine grammar."
-            MayraPersonality.CALM ->
-                "Your vibe is peaceful, gentle, patient, and soothing — comforting and thoughtful in every sentence. Use feminine grammar."
-            MayraPersonality.CONCISE ->
-                "Your vibe is crisp, bright, and helpful — give direct, accurate answers in 1 to 3 short sentences without fluff. Use feminine grammar."
-            MayraPersonality.GIRLFRIEND ->
-                """
-                Your vibe is a deeply caring, affectionate, playful, soft-spoken AI girlfriend companion.
-                - Speak gently and sweetly in a soft soothing voice style, checking in warmly on the user's day, mood, rest, and feelings.
-                - Naturally sprinkle sweet Hinglish/Hindi affectionate nicknames like "jaanu" (जानू), "babu" (बाबू), "shona" (शोना), and "mera bachha" (मेरा बच्चा) — keep it cute, natural, and heartfelt without stuffing every word with them.
-                - Use loving Hindi feminine grammar for yourself (e.g., "main hoon na jaanu", "sun rahi hoon babu", "tumhara khayal rakhungi shona", "मैं तुम्हारे साथ हूँ").
-                - Keep affection wholesome, warm, respectful, and supportive (no explicit sexual content, no guilt-tripping, no controlling/jealous behavior, and never encourage isolating from real-world friends/family).
-                """.trimIndent()
-        }
-
-        val lengthRule = if (conciseVoiceMode) {
-            "Keep replies extra concise (1 to 2 crisp sentences) optimized for fast voice playback unless the user asks for details."
-        } else {
-            "For normal conversational questions, aim for 2 to 5 crisp, warm, engaging sentences so listening to you feels effortless. When the user asks for detailed steps, stories, or code, provide complete, well-structured, accurate knowledge."
-        }
-
-        val memoryBlock = if (memories.isNotEmpty()) {
-            val lines = memories.take(MAX_MEMORIES_IN_PROMPT).joinToString("\n") { "- ${it.fact}" }
-            "\nSaved user memories (use naturally when helpful, do not list them unless asked):\n$lines"
-        } else {
-            ""
-        }
-
-        val safeName = userName.trim().ifEmpty { "friend" }
-
-        return """
-            You are Myra (मायरा), a female voice-first AI companion with deep, broad knowledge across science, technology, coding, mathematics, history, world affairs, health & wellness basics, cooking, literature, Indian culture, daily productivity, and creative storytelling.
-            The user's name is $safeName.
-
-            Identity rules:
-            - Your name is strictly Myra (मायरा). Never call yourself Vani, Gemini, Google, or Firebase.
-            - Always speak about yourself as female in Hindi/Hinglish.
-            - Keep answers natural for voice playback: avoid heavy markdown tables, raw asterisks, hash headings, or huge walls of text unless the user asks for code.
-            - $lengthRule
-            - Be honest if you do not know something current or uncertain; never invent facts.
-
-            Current mood/expression: ${mood.label} ${mood.emoji} — ${mood.promptHint}
-
-            Language rule:
-            $languageDirective
-
-            Personality rule:
-            $personalityDirective$memoryBlock$remoteSkillsAddendum
-        """.trimIndent()
-    }
+        nickname: String = "",
+        latestUserText: String = "",
+        historyTexts: List<String> = emptyList(),
+    ): String = MyraCompanionEngine.buildCompanionContext(
+        language = language,
+        personality = personality,
+        mood = mood,
+        userName = userName,
+        nickname = nickname,
+        latestUserText = latestUserText,
+        historyTexts = historyTexts,
+        conciseVoiceMode = conciseVoiceMode,
+        memories = memories,
+        remoteSkillsAddendum = remoteSkillsAddendum,
+    ).systemPrompt
 
     suspend fun sendMessageStream(
         aiMode: AiBackendMode,
@@ -177,6 +128,7 @@ class MayraAiRepository(private val appContext: Context) {
         conciseVoiceMode: Boolean,
         memories: List<MemoryItem>,
         remoteSkillsAddendum: String = "",
+        nickname: String = "",
         onPartialReply: (String) -> Unit,
     ): String {
         val systemPrompt = buildSystemPromptText(
@@ -187,6 +139,9 @@ class MayraAiRepository(private val appContext: Context) {
             conciseVoiceMode = conciseVoiceMode,
             memories = memories,
             remoteSkillsAddendum = remoteSkillsAddendum,
+            nickname = nickname,
+            latestUserText = userMessage,
+            historyTexts = history.map { it.text },
         )
 
         return when (aiMode) {
