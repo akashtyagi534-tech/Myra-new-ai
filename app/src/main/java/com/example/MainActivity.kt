@@ -2,8 +2,10 @@ package com.example
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,6 +19,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
@@ -24,21 +27,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppScreen
 import com.example.model.AssistantStatus
+import com.example.model.MayraSheet
 import com.example.ui.MayraViewModel
 import com.example.ui.screens.ChatHistoryScreen
 import com.example.ui.screens.MayraHomeScreen
+import com.example.ui.screens.MemorySheet
+import com.example.ui.screens.PluginsSheet
 import com.example.ui.screens.SettingsSheet
+import com.example.ui.screens.SkillsSheet
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.IceWhiteText
 import com.example.ui.theme.MayraTheme
+import com.example.ui.theme.MistBlueText
+import com.example.ui.theme.SoftErrorCyber
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure Firebase App Check with launch intent before any UI or ViewModel creation.
         configureAppCheck(this, intent)
 
-        // STEP 2: Enable full edge-to-edge layout.
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+        )
 
         setContent {
             MayraAppRoot()
@@ -93,9 +105,14 @@ private fun MayraAppRoot(
                         uiState = uiState,
                         onMicClick = handleMicAction,
                         onOpenChat = { viewModel.navigateTo(AppScreen.CHAT) },
-                        onOpenSettings = { viewModel.setShowSettingsSheet(true) },
+                        onOpenSheet = viewModel::openSheet,
+                        onHomeNavClick = { viewModel.dismissSheet() },
                         onCycleLanguage = viewModel::cycleLanguage,
-                        onToggleAutoSpeak = viewModel::toggleAutoSpeak,
+                        onMoodSelected = viewModel::updateMood,
+                        onPlayLatest = viewModel::replayLatestReply,
+                        onStopAll = viewModel::stopAllActiveMedia,
+                        onClearChat = { viewModel.setShowClearChatDialog(true) },
+                        onToggleFullScreen = viewModel::toggleFullScreen,
                         onToggleComposer = viewModel::toggleComposerExpanded,
                         onComposerTextChange = viewModel::updateComposerText,
                         onComposerSend = viewModel::submitComposerText,
@@ -108,6 +125,7 @@ private fun MayraAppRoot(
                     AppScreen.CHAT -> ChatHistoryScreen(
                         uiState = uiState,
                         onBack = { viewModel.navigateTo(AppScreen.HOME) },
+                        onOpenSettings = { viewModel.openSheet(MayraSheet.SETTINGS) },
                         onSendText = viewModel::submitComposerText,
                         onComposerTextChange = viewModel::updateComposerText,
                         onMicClick = handleMicAction,
@@ -120,10 +138,17 @@ private fun MayraAppRoot(
                 }
             }
 
-            if (uiState.showSettingsSheet) {
-                SettingsSheet(
+            when (uiState.activeSheet) {
+                MayraSheet.SETTINGS, MayraSheet.PRO_API_KEY -> SettingsSheet(
                     uiState = uiState,
-                    onDismiss = { viewModel.setShowSettingsSheet(false) },
+                    focusApiKeySection = uiState.activeSheet == MayraSheet.PRO_API_KEY,
+                    onDismiss = viewModel::dismissSheet,
+                    onSaveApiKey = viewModel::saveGeminiApiKey,
+                    onClearApiKey = viewModel::clearGeminiApiKey,
+                    onTestApiKey = viewModel::testGeminiApiKey,
+                    onAiModeSelected = viewModel::updateAiMode,
+                    onGeminiModelChanged = viewModel::updateGeminiModel,
+                    onUserNameChanged = viewModel::updateUserName,
                     onLanguageSelected = viewModel::updateLanguage,
                     onPersonalitySelected = viewModel::updatePersonality,
                     onThemeSelected = viewModel::updateThemeMode,
@@ -133,11 +158,61 @@ private fun MayraAppRoot(
                     onVoiceSelected = viewModel::selectVoice,
                     onTestVoice = viewModel::testMayraVoice,
                 )
+
+                MayraSheet.SKILLS -> SkillsSheet(
+                    onDismiss = viewModel::dismissSheet,
+                    onSkillSelected = { prompt -> viewModel.sendPrompt(prompt) },
+                )
+
+                MayraSheet.PLUGINS -> PluginsSheet(
+                    uiState = uiState,
+                    onDismiss = viewModel::dismissSheet,
+                    onToggleAutoSpeak = viewModel::updateAutoSpeak,
+                    onToggleFeaturesCard = viewModel::updateShowFeaturesCard,
+                    onToggleConciseVoice = viewModel::updateConciseVoiceMode,
+                    onToggleMemoryRecall = viewModel::updateMemoryRecallEnabled,
+                    onOpenApiKey = { viewModel.openSheet(MayraSheet.PRO_API_KEY) },
+                )
+
+                MayraSheet.MEMORY -> MemorySheet(
+                    uiState = uiState,
+                    onDismiss = viewModel::dismissSheet,
+                    onAddMemory = viewModel::addMemory,
+                    onDeleteMemory = viewModel::deleteMemory,
+                    onClearMemories = viewModel::clearMemories,
+                )
+
+                MayraSheet.NONE -> Unit
+            }
+
+            // Shared clear-chat confirmation accessible from both Home dock and Chat screen
+            if (uiState.showClearChatDialog && uiState.currentScreen == AppScreen.HOME) {
+                AlertDialog(
+                    onDismissRequest = { viewModel.setShowClearChatDialog(false) },
+                    containerColor = Color(0xFF101C40),
+                    titleContentColor = IceWhiteText,
+                    textContentColor = MistBlueText,
+                    title = { Text("Start a fresh chat?") },
+                    text = { Text("Kya aap Myra ki saved chat history clear karna chahte hain?") },
+                    confirmButton = {
+                        TextButton(onClick = viewModel::clearConversation) {
+                            Text(stringResource(R.string.action_clear), color = SoftErrorCyber)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.setShowClearChatDialog(false) }) {
+                            Text(stringResource(R.string.action_cancel), color = ElectricCyan)
+                        }
+                    },
+                )
             }
 
             if (uiState.showMicPermissionRationale) {
                 AlertDialog(
                     onDismissRequest = { viewModel.setShowMicPermissionRationale(false) },
+                    containerColor = Color(0xFF101C40),
+                    titleContentColor = IceWhiteText,
+                    textContentColor = MistBlueText,
                     title = { Text(stringResource(R.string.mic_permission_title)) },
                     text = { Text(stringResource(R.string.mic_permission_rationale)) },
                     confirmButton = {
@@ -146,7 +221,7 @@ private fun MayraAppRoot(
                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
                         ) {
-                            Text(stringResource(R.string.action_allow))
+                            Text(stringResource(R.string.action_allow), color = ElectricCyan)
                         }
                     },
                     dismissButton = {
@@ -156,7 +231,7 @@ private fun MayraAppRoot(
                                 viewModel.setComposerExpanded(true)
                             },
                         ) {
-                            Text(stringResource(R.string.action_cancel))
+                            Text(stringResource(R.string.action_cancel), color = MistBlueText)
                         }
                     },
                 )

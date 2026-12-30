@@ -16,13 +16,13 @@ enum class MayraLanguage(
         shortLabel = "Hinglish",
         displayLabel = "Hinglish (Mix)",
         speechLocaleTag = "hi-IN",
-        sampleGreeting = "नमस्ते जी! मैं मायरा हूँ, आपकी friendly smart dost। आज क्या नया सीखना या पूछना है?",
+        sampleGreeting = "Namaste ji! Main Myra hoon, aapki friendly smart AI companion. Aaj kya naya seekhna ya puchna hai?",
     ),
     ENGLISH(
         shortLabel = "EN",
         displayLabel = "English",
         speechLocaleTag = "en-IN",
-        sampleGreeting = "Hello! I am Mayra, your warm and knowledgeable companion. How can I help you today?",
+        sampleGreeting = "Hello! I am Myra, your warm and knowledgeable AI companion. How can I help you today?",
     ),
 }
 
@@ -53,6 +53,73 @@ enum class MayraPersonality(
     ),
 }
 
+enum class MayraMood(
+    val emoji: String,
+    val label: String,
+    val promptHint: String,
+) {
+    HAPPY(
+        emoji = "😊",
+        label = "Happy",
+        promptHint = "Keep your tone upbeat, joyful, encouraging, and warm.",
+    ),
+    THINKING(
+        emoji = "🤔",
+        label = "Thinking",
+        promptHint = "Be thoughtful, analytical, curious, and explain clearly step by step.",
+    ),
+    SURPRISED(
+        emoji = "😲",
+        label = "Surprised",
+        promptHint = "Sound delightfully amazed, energetic, and expressive.",
+    ),
+    SAD(
+        emoji = "😢",
+        label = "Sad",
+        promptHint = "Respond with extra empathy, gentle comfort, kindness, and soft reassurance.",
+    ),
+}
+
+enum class AiBackendMode(
+    val displayLabel: String,
+    val subtitle: String,
+) {
+    GEMINI_BYOK(
+        displayLabel = "Gemini API Key",
+        subtitle = "Direct BYOK · No Firebase needed",
+    ),
+    FIREBASE_AI(
+        displayLabel = "Firebase AI",
+        subtitle = "Legacy · Needs google-services.json",
+    ),
+}
+
+data class GeminiModelOption(
+    val id: String,
+    val label: String,
+    val note: String,
+)
+
+val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
+val GEMINI_MODEL_OPTIONS = listOf(
+    GeminiModelOption(
+        id = "gemini-2.5-flash",
+        label = "2.5 Flash",
+        note = "Fast & balanced (Recommended)",
+    ),
+    GeminiModelOption(
+        id = "gemini-2.5-pro",
+        label = "2.5 Pro",
+        note = "Deep reasoning & coding",
+    ),
+    GeminiModelOption(
+        id = "gemini-2.0-flash",
+        label = "2.0 Flash",
+        note = "Ultra-light fallback",
+    ),
+)
+
 enum class MayraThemeMode(val displayLabel: String) {
     DARK("Dark"),
     LIGHT("Light"),
@@ -65,6 +132,20 @@ enum class AssistantStatus {
     THINKING,
     SPEAKING,
     ERROR,
+}
+
+enum class AppScreen {
+    HOME,
+    CHAT,
+}
+
+enum class MayraSheet {
+    NONE,
+    SETTINGS,
+    SKILLS,
+    PLUGINS,
+    MEMORY,
+    PRO_API_KEY,
 }
 
 data class VoiceOption(
@@ -87,14 +168,95 @@ enum class MessageRole {
     MAYRA,
 }
 
+data class MemoryItem(
+    val id: Long = 0L,
+    val fact: String,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class MayraSkill(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val prompt: String,
+    val badge: String,
+)
+
+val MAYRA_SKILLS = listOf(
+    MayraSkill(
+        id = "assistant_intro",
+        title = "AI Companion Tour",
+        subtitle = "Discover what Myra can do",
+        prompt = "Mujhe apne baare mein aur ek smart AI assistant ke baare mein friendly style mein batao.",
+        badge = "Chat",
+    ),
+    MayraSkill(
+        id = "science_tutor",
+        title = "Science Tutor",
+        subtitle = "Clear everyday analogies",
+        prompt = "Mujhe space ya science ka ek super interesting fact simple Hinglish mein samjhao.",
+        badge = "Learn",
+    ),
+    MayraSkill(
+        id = "storyteller",
+        title = "Storyteller",
+        subtitle = "Short warm tales & motivation",
+        prompt = "Ek chhoti si heartwarming aur motivational kahani sunao na.",
+        badge = "Fun",
+    ),
+    MayraSkill(
+        id = "code_helper",
+        title = "Code Helper",
+        subtitle = "Debug & explain code simply",
+        prompt = "Coding start karne ke liye 3 easiest steps aur ek beginner-friendly example batao.",
+        badge = "Dev",
+    ),
+    MayraSkill(
+        id = "translator",
+        title = "Hindi ⇄ English",
+        subtitle = "Natural daily phrasing",
+        prompt = "Mujhe 5 useful daily English sentences Hindi meaning ke saath sikhao.",
+        badge = "Lang",
+    ),
+    MayraSkill(
+        id = "planner",
+        title = "Daily Planner",
+        subtitle = "Focus, habits & schedules",
+        prompt = "Aaj ke liye ek simple aur energetic 3-step productivity plan bana do.",
+        badge = "Focus",
+    ),
+    MayraSkill(
+        id = "riddle",
+        title = "Fun Riddle",
+        subtitle = "Interactive paheli time",
+        prompt = "Mujhse ek mazedaar Hindi paheli pucho, main guess karunga!",
+        badge = "Game",
+    ),
+    MayraSkill(
+        id = "recipe",
+        title = "Quick Recipe",
+        subtitle = "15-minute Indian snacks",
+        prompt = "Ek tasty aur healthy 15-minute Indian evening snack recipe batao.",
+        badge = "Food",
+    ),
+)
+
 data class MayraSettings(
-    val language: MayraLanguage = MayraLanguage.HINDI,
+    val language: MayraLanguage = MayraLanguage.HINGLISH,
     val personality: MayraPersonality = MayraPersonality.FRIENDLY,
     val themeMode: MayraThemeMode = MayraThemeMode.DARK,
     val autoSpeak: Boolean = true,
     val voicePitch: Float = 1.06f,
     val speechRate: Float = 0.96f,
     val selectedVoiceName: String = "",
+    val aiMode: AiBackendMode = AiBackendMode.GEMINI_BYOK,
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val userName: String = "Akash",
+    val mood: MayraMood = MayraMood.HAPPY,
+    val showFeaturesCard: Boolean = true,
+    val conciseVoiceMode: Boolean = false,
+    val memoryRecallEnabled: Boolean = true,
+    val hapticFeedbackEnabled: Boolean = true,
 )
 
 data class StarterPrompt(
@@ -123,15 +285,19 @@ fun starterPromptsFor(language: MayraLanguage): List<StarterPrompt> = when (lang
     )
 }
 
-enum class AppScreen {
-    HOME,
-    CHAT,
+sealed interface ApiKeyTestStatus {
+    data object Idle : ApiKeyTestStatus
+    data object Testing : ApiKeyTestStatus
+    data class Success(val model: String, val latencyMs: Long, val replyPreview: String) : ApiKeyTestStatus
+    data class Error(val message: String) : ApiKeyTestStatus
 }
 
 data class MayraUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
+    val activeSheet: MayraSheet = MayraSheet.NONE,
     val status: AssistantStatus = AssistantStatus.IDLE,
     val messages: List<ChatMessage> = emptyList(),
+    val memories: List<MemoryItem> = emptyList(),
     val streamingReply: String = "",
     val liveTranscript: String = "",
     val audioLevel: Float = 0f,
@@ -141,11 +307,15 @@ data class MayraUiState(
     val availableVoices: List<VoiceOption> = emptyList(),
     val activeVoiceLabel: String = "हिंदी (Auto Female)",
     val settings: MayraSettings = MayraSettings(),
-    val showSettingsSheet: Boolean = false,
     val showClearChatDialog: Boolean = false,
     val showMicPermissionRationale: Boolean = false,
     val isSpeechAvailable: Boolean = true,
     val isComposerExpanded: Boolean = false,
+    val isFullScreen: Boolean = false,
+    val isOnline: Boolean = true,
+    val hasGeminiApiKey: Boolean = false,
+    val geminiApiKeyMasked: String = "",
+    val apiKeyTestStatus: ApiKeyTestStatus = ApiKeyTestStatus.Idle,
     val composerText: String = "",
     val lastFailedPrompt: String? = null,
 )

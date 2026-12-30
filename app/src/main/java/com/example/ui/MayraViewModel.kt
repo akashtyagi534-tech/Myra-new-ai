@@ -1,18 +1,30 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.MayraAiRepository
+import com.example.ai.MissingApiKeyException
 import com.example.data.ChatHistoryRepository
 import com.example.data.MayraDatabase
 import com.example.data.MayraPreferences
+import com.example.data.MemoryRepository
+import com.example.data.SecureKeyStore
+import com.example.model.AiBackendMode
+import com.example.model.ApiKeyTestStatus
 import com.example.model.AppScreen
 import com.example.model.AssistantStatus
 import com.example.model.ChatMessage
 import com.example.model.MayraLanguage
+import com.example.model.MayraMood
 import com.example.model.MayraPersonality
+import com.example.model.MayraSheet
 import com.example.model.MayraThemeMode
 import com.example.model.MayraUiState
 import com.example.model.MessageRole
@@ -32,15 +44,19 @@ private const val TAG = "MayraViewModel"
 class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = MayraPreferences(application)
-    private val chatRepository = ChatHistoryRepository(
-        MayraDatabase.getInstance(application).chatMessageDao()
-    )
-    private val aiRepository = MayraAiRepository()
+    private val secureKeyStore = SecureKeyStore(application)
+    private val database = MayraDatabase.getInstance(application)
+    private val chatRepository = ChatHistoryRepository(database.chatMessageDao())
+    private val memoryRepository = MemoryRepository(database.memoryDao())
+    private val aiRepository = MayraAiRepository(application)
 
     private val _uiState = MutableStateFlow(MayraUiState())
     val uiState: StateFlow<MayraUiState> = _uiState.asStateFlow()
 
     private var activeGenerationJob: Job? = null
+    private var keyTestJob: Job? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val voiceSpeaker = HindiVoiceSpeaker(
         context = application,
@@ -89,7 +105,17 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        _uiState.update { it.copy(isSpeechAvailable = speechListener.isAvailable) }
+        val storedKey = secureKeyStore.readGeminiApiKey()
+        _uiState.update {
+            it.copy(
+                isSpeechAvailable = speechListener.isAvailable,
+                hasGeminiApiKey = !storedKey.isNullOrBlank(),
+                geminiApiKeyMasked = SecureKeyStore.maskKey(storedKey),
+                isOnline = checkCurrentOnline(application),
+            )
+        }
+
+        registerNetworkObserver(application)
 
         viewModelScope.launch {
             preferences.settingsFlow.collect { settings ->
@@ -106,6 +132,12 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             chatRepository.messagesFlow.collect { messages ->
                 _uiState.update { it.copy(messages = messages) }
+            }
+        }
+
+        viewModelScope.launch {
+            memoryRepository.memoriesFlow.collect { memories ->
+                _uiState.update { it.copy(memories = memories) }
             }
         }
 
@@ -137,12 +169,52 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun navigateTo(screen: AppScreen) {
-        _uiState.update { it.copy(currentScreen = screen) }
+    private fun checkCurrentOnline(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
     }
 
-    fun setShowSettingsSheet(show: Boolean) {
-        _uiState.update { it.copy(showSettingsSheet = show) }
+    private fun registerNetworkObserver(context: Context) {
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            connectivityManager = cm
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    _uiState.update { it.copy(isOnline = true) }
+                }
+
+                override fun onLost(network: Network) {
+                    _uiState.update { it.copy(isOnline = checkCurrentOnline(context)) }
+                }
+            }
+            networkCallback = callback
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, callback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to observe network status", e)
+        }
+    }
+
+    fun navigateTo(screen: AppScreen) {
+        _uiState.update { it.copy(currentScreen = screen, activeSheet = MayraSheet.NONE) }
+    }
+
+    fun openSheet(sheet: MayraSheet) {
+        _uiState.update { it.copy(activeSheet = sheet) }
+    }
+
+    fun dismissSheet() {
+        _uiState.update { it.copy(activeSheet = MayraSheet.NONE) }
     }
 
     fun setShowClearChatDialog(show: Boolean) {
@@ -159,6 +231,10 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setComposerExpanded(expanded: Boolean) {
         _uiState.update { it.copy(isComposerExpanded = expanded) }
+    }
+
+    fun toggleFullScreen() {
+        _uiState.update { it.copy(isFullScreen = !it.isFullScreen) }
     }
 
     fun updateComposerText(text: String) {
@@ -200,13 +276,16 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun cancelListening() {
+    fun stopAllActiveMedia() {
+        voiceSpeaker.stop()
         speechListener.cancel()
+        activeGenerationJob?.cancel()
         _uiState.update {
             it.copy(
                 status = AssistantStatus.IDLE,
-                liveTranscript = "",
+                streamingReply = "",
                 audioLevel = 0f,
+                activeSpeakingMessageId = null,
             )
         }
     }
@@ -218,6 +297,15 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                 status = if (it.status == AssistantStatus.SPEAKING) AssistantStatus.IDLE else it.status,
                 activeSpeakingMessageId = null,
             )
+        }
+    }
+
+    fun replayLatestReply() {
+        val latest = _uiState.value.messages.lastOrNull { it.role == MessageRole.MAYRA }
+        if (latest != null) {
+            speakMessage(latest)
+        } else {
+            testMayraVoice()
         }
     }
 
@@ -272,8 +360,11 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         voiceSpeaker.stop()
         activeGenerationJob?.cancel()
 
-        val historySnapshot = _uiState.value.messages
-        val currentSettings = _uiState.value.settings
+        val stateSnapshot = _uiState.value
+        val historySnapshot = stateSnapshot.messages
+        val currentSettings = stateSnapshot.settings
+        val memoriesSnapshot = if (currentSettings.memoryRecallEnabled) stateSnapshot.memories else emptyList()
+        val apiKey = secureKeyStore.readGeminiApiKey()
 
         activeGenerationJob = viewModelScope.launch {
             _uiState.update {
@@ -284,6 +375,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                     lastFailedPrompt = null,
                     activeSpeakingMessageId = null,
                     liveTranscript = prompt,
+                    activeSheet = MayraSheet.NONE,
                 )
             }
 
@@ -293,10 +385,17 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
             try {
                 val reply = aiRepository.sendMessageStream(
+                    aiMode = currentSettings.aiMode,
+                    apiKey = apiKey,
+                    modelName = currentSettings.geminiModel,
                     userMessage = prompt,
                     history = historySnapshot,
                     language = currentSettings.language,
                     personality = currentSettings.personality,
+                    mood = currentSettings.mood,
+                    userName = currentSettings.userName,
+                    conciseVoiceMode = currentSettings.conciseVoiceMode,
+                    memories = memoriesSnapshot,
                     onPartialReply = { partial ->
                         _uiState.update { it.copy(streamingReply = partial) }
                     },
@@ -323,13 +422,23 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     _uiState.update { it.copy(status = AssistantStatus.IDLE) }
                 }
+            } catch (e: MissingApiKeyException) {
+                _uiState.update {
+                    it.copy(
+                        status = AssistantStatus.ERROR,
+                        streamingReply = "",
+                        errorMessage = e.message,
+                        lastFailedPrompt = prompt,
+                        activeSheet = MayraSheet.PRO_API_KEY,
+                    )
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Mayra generation timed out after fallback", e)
                 _uiState.update {
                     it.copy(
                         status = AssistantStatus.ERROR,
                         streamingReply = "",
-                        errorMessage = "मायरा का जवाब आने में थोड़ा समय लग गया। कृपया फिर कोशिश करें।",
+                        errorMessage = "Myra ka reply aane mein thoda time lag gaya. Phir se try karein.",
                         lastFailedPrompt = prompt,
                     )
                 }
@@ -342,7 +451,7 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
                         status = AssistantStatus.ERROR,
                         streamingReply = "",
                         errorMessage = e.localizedMessage
-                            ?: "मायरा अभी जवाब नहीं दे सकी। कृपया अपना इंटरनेट जाँचें और फिर कोशिश करें।",
+                            ?: "Myra abhi reply nahi de saki. Internet ya API key check karein.",
                         lastFailedPrompt = prompt,
                     )
                 }
@@ -370,10 +479,72 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveGeminiApiKey(rawKey: String) {
+        val trimmed = rawKey.trim()
+        secureKeyStore.saveGeminiApiKey(trimmed)
+        _uiState.update {
+            it.copy(
+                hasGeminiApiKey = trimmed.isNotEmpty(),
+                geminiApiKeyMasked = SecureKeyStore.maskKey(trimmed),
+                apiKeyTestStatus = ApiKeyTestStatus.Idle,
+                errorMessage = if (trimmed.isNotEmpty() && it.status == AssistantStatus.ERROR) null else it.errorMessage,
+                status = if (trimmed.isNotEmpty() && it.status == AssistantStatus.ERROR) AssistantStatus.IDLE else it.status,
+            )
+        }
+        if (trimmed.isNotEmpty()) {
+            viewModelScope.launch {
+                preferences.updateAiMode(AiBackendMode.GEMINI_BYOK)
+            }
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        secureKeyStore.clearGeminiApiKey()
+        _uiState.update {
+            it.copy(
+                hasGeminiApiKey = false,
+                geminiApiKeyMasked = "",
+                apiKeyTestStatus = ApiKeyTestStatus.Idle,
+            )
+        }
+    }
+
+    fun testGeminiApiKey(candidateKey: String? = null) {
+        val keyToTest = candidateKey?.trim()?.takeIf { it.isNotEmpty() }
+            ?: secureKeyStore.readGeminiApiKey().orEmpty()
+        val model = _uiState.value.settings.geminiModel
+
+        keyTestJob?.cancel()
+        keyTestJob = viewModelScope.launch {
+            _uiState.update { it.copy(apiKeyTestStatus = ApiKeyTestStatus.Testing) }
+            val result = aiRepository.testGeminiApiKey(keyToTest, model)
+            _uiState.update {
+                it.copy(
+                    apiKeyTestStatus = if (result.success) {
+                        ApiKeyTestStatus.Success(result.model, result.latencyMs, result.replyPreview)
+                    } else {
+                        ApiKeyTestStatus.Error(result.errorMessage)
+                    }
+                )
+            }
+        }
+    }
+
+    fun addMemory(fact: String) {
+        viewModelScope.launch { memoryRepository.addMemory(fact) }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch { memoryRepository.deleteMemory(id) }
+    }
+
+    fun clearMemories() {
+        viewModelScope.launch { memoryRepository.clearAll() }
+    }
+
     fun updateLanguage(language: MayraLanguage) {
         viewModelScope.launch {
             preferences.updateLanguage(language)
-            // Reset manual voice override when switching between Hindi and English so auto female picker runs cleanly
             preferences.updateSelectedVoice("")
         }
     }
@@ -393,6 +564,38 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateThemeMode(themeMode: MayraThemeMode) {
         viewModelScope.launch { preferences.updateThemeMode(themeMode) }
+    }
+
+    fun updateAiMode(mode: AiBackendMode) {
+        viewModelScope.launch { preferences.updateAiMode(mode) }
+    }
+
+    fun updateGeminiModel(model: String) {
+        viewModelScope.launch { preferences.updateGeminiModel(model) }
+    }
+
+    fun updateUserName(name: String) {
+        viewModelScope.launch { preferences.updateUserName(name) }
+    }
+
+    fun updateMood(mood: MayraMood) {
+        viewModelScope.launch { preferences.updateMood(mood) }
+    }
+
+    fun updateShowFeaturesCard(show: Boolean) {
+        viewModelScope.launch { preferences.updateShowFeaturesCard(show) }
+    }
+
+    fun updateConciseVoiceMode(enabled: Boolean) {
+        viewModelScope.launch { preferences.updateConciseVoiceMode(enabled) }
+    }
+
+    fun updateMemoryRecallEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.updateMemoryRecallEnabled(enabled) }
+    }
+
+    fun updateHapticFeedbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.updateHapticFeedbackEnabled(enabled) }
     }
 
     fun toggleAutoSpeak() {
@@ -421,6 +624,11 @@ class MayraViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         activeGenerationJob?.cancel()
+        keyTestJob?.cancel()
+        try {
+            networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
+        } catch (_: Exception) {
+        }
         speechListener.destroy()
         voiceSpeaker.shutdown()
     }

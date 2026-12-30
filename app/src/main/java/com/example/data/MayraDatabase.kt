@@ -10,7 +10,10 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.ChatMessage
+import com.example.model.MemoryItem
 import com.example.model.MessageRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,6 +24,13 @@ data class ChatMessageEntity(
     val role: String,
     val text: String,
     val timestampMillis: Long,
+)
+
+@Entity(tableName = "memories")
+data class MemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val fact: String,
+    val createdAtMillis: Long,
 )
 
 @Dao
@@ -35,9 +45,39 @@ interface ChatMessageDao {
     suspend fun clearAll()
 }
 
-@Database(entities = [ChatMessageEntity::class], version = 1, exportSchema = false)
+@Dao
+interface MemoryDao {
+    @Query("SELECT * FROM memories ORDER BY createdAtMillis DESC, id DESC")
+    fun observeMemories(): Flow<List<MemoryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMemory(entity: MemoryEntity): Long
+
+    @Query("DELETE FROM memories WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM memories")
+    suspend fun clearAll()
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `memories` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `fact` TEXT NOT NULL,
+                `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+}
+
+@Database(entities = [ChatMessageEntity::class, MemoryEntity::class], version = 2, exportSchema = false)
 abstract class MayraDatabase : RoomDatabase() {
     abstract fun chatMessageDao(): ChatMessageDao
+    abstract fun memoryDao(): MemoryDao
 
     companion object {
         @Volatile
@@ -49,7 +89,9 @@ abstract class MayraDatabase : RoomDatabase() {
                     context.applicationContext,
                     MayraDatabase::class.java,
                     "mayra_local.db",
-                ).fallbackToDestructiveMigration(dropAllTables = true)
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -76,6 +118,37 @@ class ChatHistoryRepository(private val dao: ChatMessageDao) {
                 timestampMillis = System.currentTimeMillis(),
             )
         )
+    }
+
+    suspend fun clearAll() {
+        dao.clearAll()
+    }
+}
+
+class MemoryRepository(private val dao: MemoryDao) {
+    val memoriesFlow: Flow<List<MemoryItem>> = dao.observeMemories().map { list ->
+        list.map { entity ->
+            MemoryItem(
+                id = entity.id,
+                fact = entity.fact,
+                createdAtMillis = entity.createdAtMillis,
+            )
+        }
+    }
+
+    suspend fun addMemory(fact: String): Long {
+        val cleaned = fact.trim().take(280)
+        if (cleaned.isEmpty()) return 0L
+        return dao.insertMemory(
+            MemoryEntity(
+                fact = cleaned,
+                createdAtMillis = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    suspend fun deleteMemory(id: Long) {
+        dao.deleteById(id)
     }
 
     suspend fun clearAll() {

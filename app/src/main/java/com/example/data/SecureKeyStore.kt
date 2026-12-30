@@ -1,0 +1,112 @@
+package com.example.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.util.Log
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private const val TAG = "SecureKeyStore"
+private const val PREFS_NAME = "myra_secure_prefs"
+private const val KEY_ALIAS = "myra_gemini_api_key_v1"
+private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+private const val CIPHER_TRANSFORM = "AES/GCM/NoPadding"
+private const val GCM_TAG_BITS = 128
+
+private const val PREF_KEY_CIPHERTEXT = "gemini_api_key_ct"
+private const val PREF_KEY_IV = "gemini_api_key_iv"
+
+class SecureKeyStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Volatile
+    private var memoryFallbackKey: String? = null
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null)
+        if (existing is SecretKey) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    fun saveGeminiApiKey(rawKey: String): Boolean {
+        val trimmed = rawKey.trim()
+        if (trimmed.isEmpty()) {
+            clearGeminiApiKey()
+            return true
+        }
+        return try {
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val iv = cipher.iv
+            val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            prefs.edit()
+                .putString(PREF_KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString(PREF_KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply()
+            memoryFallbackKey = trimmed
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "AndroidKeyStore unavailable; falling back to session-only storage", e)
+            memoryFallbackKey = trimmed
+            false
+        }
+    }
+
+    fun readGeminiApiKey(): String? {
+        memoryFallbackKey?.let { if (it.isNotBlank()) return it }
+        val ctBase64 = prefs.getString(PREF_KEY_CIPHERTEXT, null) ?: return null
+        val ivBase64 = prefs.getString(PREF_KEY_IV, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance(CIPHER_TRANSFORM)
+            val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
+            val ct = Base64.decode(ctBase64, Base64.NO_WRAP)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plain = String(cipher.doFinal(ct), Charsets.UTF_8).trim()
+            if (plain.isNotEmpty()) {
+                memoryFallbackKey = plain
+                plain
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to decrypt stored Gemini API key", e)
+            null
+        }
+    }
+
+    fun clearGeminiApiKey() {
+        memoryFallbackKey = null
+        prefs.edit()
+            .remove(PREF_KEY_CIPHERTEXT)
+            .remove(PREF_KEY_IV)
+            .apply()
+    }
+
+    companion object {
+        fun maskKey(key: String?): String {
+            val trimmed = key?.trim().orEmpty()
+            if (trimmed.isEmpty()) return ""
+            return when {
+                trimmed.length <= 8 -> "••••••"
+                else -> "${trimmed.take(4)}••••••${trimmed.takeLast(4)}"
+            }
+        }
+    }
+}
